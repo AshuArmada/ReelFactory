@@ -147,6 +147,12 @@ PRODUCT_FORM_FIELDS = {
 }
 
 
+def _not_found_page(message: str):
+    """A missing product or folder, as a real page with the top bar and a way
+    back -- these were bare text responses before."""
+    return render_template("error.html", code=404, heading="Not found", message=message), 404
+
+
 def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     app = Flask(__name__)
     app.secret_key = secrets.token_hex(32)
@@ -181,7 +187,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             _safe_child_dir(products_root, slug) is None
             or _safe_child_dir(out_root, slug) is None
         ):
-            return "No such product or output folder.", 404
+            return _not_found_page("No such product or output folder.")
 
     app.jinja_env.filters["as_lines"] = lambda v: "\n".join(v) if isinstance(v, list) else (v or "")
     app.jinja_env.filters["is_clip"] = lambda n: Path(str(n)).suffix.lower() in VIDEO_EXTS
@@ -465,7 +471,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         prod_dir = products_root / slug
         spec = prod_dir / "product.yaml"
         if not spec.exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         try:
             data = read_yaml(spec)
         except ValueError as exc:
@@ -486,7 +492,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def product_repair(slug):
         prod_dir = _safe_product_dir(products_root, slug)
         if prod_dir is None or not (prod_dir / "product.yaml").exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         spec = prod_dir / "product.yaml"
         source = request.form.get("source", "")
         data, error = _repair_yaml("product", spec, source)
@@ -501,7 +507,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         prod_dir = products_root / slug
         spec = prod_dir / "product.yaml"
         if not spec.exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         raw = {
             k: v for k, v in read_yaml(spec).items()
             if k in Product.__dataclass_fields__ and k not in {"slug", "dir", "photos"}
@@ -572,7 +578,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def product_duplicate(slug):
         source = _safe_product_dir(products_root, slug)
         if source is None or not (source / "product.yaml").exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         requested_slug = request.form.get("new_slug", "").strip()
         target_slug = _clean_slug(requested_slug) if requested_slug else _next_copy_slug(products_root, slug)
         target = _safe_product_dir(products_root, target_slug)
@@ -594,7 +600,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def product_delete(slug):
         target = _safe_product_dir(products_root, slug)
         if target is None or not target.is_dir():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         # Typed-name confirmation, not just a checkbox: this throws away the
         # photos and every fact entered about the product, and there is no
         # undo anywhere in the tool.
@@ -632,7 +638,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def product_photo(slug, filename):
         prod_dir = _safe_product_dir(products_root, slug)
         if prod_dir is None:
-            return "No such product.", 404
+            return _not_found_page("No such product.")
         return send_from_directory(prod_dir / "photos", filename)
 
     @app.post("/products/<slug>/scenes/media")
@@ -696,7 +702,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def product_photos_analyze(slug):
         prod_dir = _safe_product_dir(products_root, slug)
         if prod_dir is None or not (prod_dir / "product.yaml").exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         try:
             prod = Product.load(prod_dir)
             brand = Brand.load(brand_path)
@@ -710,7 +716,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def product_photo_summary_save(slug):
         prod_dir = _safe_product_dir(products_root, slug)
         if prod_dir is None or not (prod_dir / "product.yaml").exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         try:
             photo_analysis.update_group_summary(
                 prod_dir, request.form.get("group_summary", "")
@@ -725,7 +731,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def product_photo_summary_archive(slug):
         prod_dir = _safe_product_dir(products_root, slug)
         if prod_dir is None or not (prod_dir / "product.yaml").exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         try:
             name = request.form.get("summary_name", "").strip()
             summary = request.form.get("group_summary", "").strip()
@@ -749,7 +755,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def product_photo_summary_restore(slug):
         prod_dir = _safe_product_dir(products_root, slug)
         if prod_dir is None or not (prod_dir / "product.yaml").exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         try:
             index = int(request.form.get("summary_pick", ""))
             entry = photo_analysis.restore_snapshot(prod_dir, index)
@@ -762,7 +768,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def product_photo_summary_delete(slug):
         prod_dir = _safe_product_dir(products_root, slug)
         if prod_dir is None or not (prod_dir / "product.yaml").exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         try:
             index = int(request.form.get("summary_pick", ""))
             entry = photo_analysis.delete_snapshot(prod_dir, index)
@@ -790,13 +796,13 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     @app.get("/products/<slug>/photos/stock")
     def stock_find(slug):
         if not (products_root / slug / "product.yaml").exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         return render_template("stock_photos.html", **_stock_ctx(slug))
 
     @app.post("/products/<slug>/photos/stock")
     def stock_search(slug):
         if not (products_root / slug / "product.yaml").exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         ctx = _stock_ctx(slug, request.form)
         sharp = ctx["sharp"]
         results, error = [], None
@@ -822,7 +828,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def stock_add(slug):
         prod_dir = _safe_product_dir(products_root, slug)
         if prod_dir is None or not (prod_dir / "product.yaml").exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
 
         # The chosen photos travel back as the hidden fields the results page
         # rendered, and only their URLs are fetched -- never a fresh search.
@@ -905,7 +911,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def build_form(slug):
         prod_dir = products_root / slug
         if not (prod_dir / "product.yaml").exists():
-            return f"No product named '{slug}'.", 404
+            return _not_found_page(f"No product named '{slug}'.")
         if (prod_dir / "collection.yaml").exists():
             try:
                 prod = Product.load(prod_dir)
@@ -1387,7 +1393,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def script_clear(slug):
         prod_dir = _safe_product_dir(products_root, slug)
         if prod_dir is None or not (prod_dir / "product.yaml").exists():
-            return "No such product.", 404
+            return _not_found_page("No such product.")
         return render_template(
             "build.html", **_build_page_ctx(slug, request.form),
             previews=[], steer="", start_step=1, script_cleared=True,
@@ -1398,7 +1404,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def script_saved_delete(slug):
         prod_dir = _safe_product_dir(products_root, slug)
         if prod_dir is None or not (prod_dir / "product.yaml").exists():
-            return "No such product.", 404
+            return _not_found_page("No such product.")
         try:
             prod = Product.load(prod_dir)
             brand = Brand.load(brand_path)
@@ -1472,6 +1478,18 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             "build.html", **_build_page_ctx(slug, request.form), **state,
             just_deleted=deleted, delete_failed=failed,
         )
+
+    @app.errorhandler(404)
+    def not_found(error):
+        # Browsers get a page with the top bar and a way back instead of
+        # Flask's bare default; fetch() calls asking for JSON keep the
+        # original response, which only they read.
+        if request.accept_mimetypes.best == "application/json" or not request.accept_mimetypes.accept_html:
+            return error
+        return render_template(
+            "error.html", code=404, heading="Page not found",
+            message="That link doesn't lead anywhere. The product or file may have been renamed or deleted.",
+        ), 404
 
     return app
 

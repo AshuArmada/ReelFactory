@@ -25,26 +25,44 @@
       <span class="brand-mark">{{ icon("film", 17) }}</span>
       <span>Reel Factory</span>
     </a>
-    <nav aria-label="Primary">
+    {#  Menu toggle for phones, where six links wrapped into a second sticky
+        row. Hidden until app-shell script below runs, so with JS off the
+        links simply stay visible and wrap as before. #}
+    <button type="button" class="button ghost nav-toggle" aria-expanded="false" aria-controls="primary-nav" hidden>
+      {{ icon("list", 18) }}<span>Menu</span>
+    </button>
+    <nav aria-label="Primary" id="primary-nav">
+      <a href="{{ url_for('index') }}" {% if request.endpoint in ('index', 'product_new', 'product_create', 'product_edit', 'product_update', 'build_form', 'build_run', 'script_preview', 'stock_find', 'stock_search', 'stock_add') %}aria-current="page"{% endif %}>
+        {{ icon("boxes", 18) }}<span>Products</span>
+      </a>
       <a href="{{ url_for('render_jobs.page') }}" {% if request.endpoint and request.endpoint.startswith('render_jobs.') %}aria-current="page"{% endif %}>
         {{ icon("film", 18) }}<span>Renders</span>
       </a>
       <a href="{{ url_for('growth.page') }}" {% if request.endpoint and request.endpoint.startswith('growth.') %}aria-current="page"{% endif %}>
         {{ icon("globe", 18) }}<span>Growth</span>
       </a>
-      <a href="{{ url_for('index') }}" {% if request.endpoint in ('index', 'product_new', 'product_create', 'product_edit', 'product_update', 'build_form', 'build_run', 'script_preview', 'stock_find', 'stock_search', 'stock_add') %}aria-current="page"{% endif %}>
-        {{ icon("boxes", 18) }}<span>Products</span>
-      </a>
       <a href="{{ url_for('brand_edit') }}" {% if request.endpoint and request.endpoint.startswith('brand') %}aria-current="page"{% endif %}>
         {{ icon("palette", 18) }}<span>Brand</span>
       </a>
-      <a href="{{ url_for('api_settings.page') }}" {% if request.endpoint == 'api_settings.page' %}aria-current="page"{% endif %}>
-        {{ icon("globe", 18) }}<span>API settings</span>
+      <span class="nav-divider" aria-hidden="true"></span>
+      <a class="nav-utility" href="{{ url_for('api_settings.page') }}" {% if request.endpoint == 'api_settings.page' %}aria-current="page"{% endif %}>
+        {{ icon("sliders", 18) }}<span>API settings</span>
       </a>
-      <a href="{{ url_for('debugger.page') }}" target="_blank" rel="noopener" {% if request.endpoint and request.endpoint.startswith('debugger.') %}aria-current="page"{% endif %}>
+      <a class="nav-utility" href="{{ url_for('debugger.page') }}" target="_blank" rel="noopener" {% if request.endpoint and request.endpoint.startswith('debugger.') %}aria-current="page"{% endif %}>
         {{ icon("list", 18) }}<span>Debug</span>
       </a>
     </nav>
+    <script>
+      (function () {
+        var bar = document.currentScript.parentNode;
+        var toggle = bar.querySelector('.nav-toggle');
+        toggle.hidden = false;
+        toggle.addEventListener('click', function () {
+          var open = bar.classList.toggle('nav-open');
+          toggle.setAttribute('aria-expanded', String(open));
+        });
+      })();
+    </script>
   </header>
 
   <main id="main" class="{% block main_class %}{% endblock %}">

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ heading }} — Reel Factory{% endblock %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+{#  Shared by the 404 and 500 handlers. It extends base.html so a wrong link
+    keeps the top bar and a way back; the 500 handler falls back to plain
+    HTML if this template itself cannot render. #}
+<div class="empty-state error-page">
+  <div class="icon-circle">{{ icon("alert" if code >= 500 else "info", 26) }}</div>
+  <p class="section-label">Error {{ code }}</p>
+  <h1>{{ heading }}</h1>
+  <p>{{ message }}</p>
+  {% if reference %}
+    <p class="hint">Error reference: <strong>{{ reference }}</strong>. The details are saved in <code>logs/reelfactory.log</code>.</p>
+  {% endif %}
+  <div class="row" style="justify-content: center;">
+    <a class="button primary" href="{{ url_for('index') }}">{{ icon("boxes", 16) }} Back to products</a>
+    <a class="button" href="{{ url_for('render_jobs.page') }}">{{ icon("film", 16) }} Renders</a>
+  </div>
+</div>
+{% endblock %}

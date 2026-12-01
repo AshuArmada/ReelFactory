@@ -4,19 +4,30 @@
 {% block main_class %}narrow{% endblock %}
 {% block content %}
 <script defer src="{{ url_for('static', filename='render-jobs.js') }}"></script>
-<h1>Render queue</h1>
-<p>Keep creating while your reviewed reels render one job at a time.</p>
-<p class="hint">Keep the Reel Factory server running. Waiting jobs and media snapshots are saved locally. After restarting the server, use Start waiting jobs. Interrupted renders need an explicit retry, which can incur new voice generation charges.</p>
-{% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
-<div class="row" style="flex-wrap: wrap; margin: 20px 0;">
-  <form method="post" action="{{ url_for('render_jobs.start') }}">
-    <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
-    <button type="submit" class="button primary">Start waiting jobs</button>
-  </form>
-  <a href="{{ url_for('render_jobs.page') }}" class="button">Refresh</a>
-  <a href="{{ url_for('index') }}" class="button">Create another reel</a>
+{% from "_icons.html" import icon %}
+<div class="page-head">
+  <div>
+    <h1>Render queue</h1>
+    <p class="subtitle">Keep creating while your reviewed reels render one job at a time.</p>
+  </div>
+  {% if jobs %}
+    {#  Only with something in the list: "Start waiting jobs" over an empty
+        queue was the most prominent thing on the page and did nothing. #}
+    <div class="row">
+      <a href="{{ url_for('render_jobs.page') }}" class="button ghost">Refresh</a>
+      <a href="{{ url_for('index') }}" class="button">Create another reel</a>
+      <form method="post" action="{{ url_for('render_jobs.start') }}">
+        <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
+        <button type="submit" class="button primary">{{ icon("play", 16) }} Start waiting jobs</button>
+      </form>
+    </div>
+  {% endif %}
 </div>
-<p class="hint" role="status" id="queue-status">Status updates automatically while this page is open.</p>
+{% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+{% if jobs %}
+<p class="hint">Keep the Reel Factory server running. Waiting jobs and media snapshots are saved locally. After restarting the server, use Start waiting jobs. Interrupted renders need an explicit retry, which can incur new voice generation charges.</p>
+{% endif %}
+<p class="hint" role="status" id="queue-status" style="margin-bottom: var(--space-4);">{% if jobs %}Status updates automatically while this page is open.{% endif %}</p>
 <div id="render-jobs">
 {% for job in jobs %}
 <article class="card" data-job="{{ job.id }}" style="margin-bottom: 20px; overflow-wrap: anywhere;">
@@ -46,7 +57,12 @@
   </ul>
 </article>
 {% else %}
-<div class="card"><h2>No renders queued yet</h2><p>Open a product, write its script, then choose <strong>Queue in background</strong> on the Review step.</p></div>
+<div class="empty-state">
+  <div class="icon-circle">{{ icon("film", 26) }}</div>
+  <h2>No renders queued yet</h2>
+  <p>Open a product, write its script, then choose <strong>Queue in background</strong> beside the Build button. Queued reels render here one at a time while you keep working.</p>
+  <a class="button primary" href="{{ url_for('index') }}">{{ icon("boxes", 16) }} Go to products</a>
+</div>
 {% endfor %}
 </div>
 <p class="hint">Snapshots include copies of your media and use disk space. Recipes record inputs; cloud voices, system fonts and software updates can still change the final output. Presets are managed in the editor’s Review step.</p>
