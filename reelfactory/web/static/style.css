@@ -1489,6 +1489,137 @@ details.reveal .chev { transition: transform var(--dur) var(--ease); }
 .output-library { margin-top: var(--space-6); }
 [data-tts-only][hidden] { display: none; }
 
+/* ===================================================== build workspace = */
+
+/* The build page is an editor, not a form: it takes the width it is given.
+   Below 1100px everything falls back to one column in source order — the
+   steps, then the rail — which is also exactly what JS-off/CSS-off get. */
+main.workspace { max-width: 1440px; }
+
+.step-head-row {
+  display: flex; flex-wrap: wrap; align-items: flex-end;
+  justify-content: space-between; gap: var(--space-3) var(--space-5);
+}
+.step-head-row .script-management { margin-bottom: 0; }
+
+/* Save / Rewrite read as one segmented switch rather than two loose buttons. */
+.script-toolbar {
+  display: inline-flex; gap: var(--space-1); width: max-content; max-width: 100%;
+  padding: var(--space-1);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.script-toolbar .button { border-color: transparent; background: transparent; box-shadow: none; }
+.script-toolbar .button:hover { background: var(--surface); box-shadow: var(--shadow-1); }
+.script-toolbar:not(:has(.button:not([hidden]))) { display: none; }
+
+/* Back / Next never scroll away from a long script. Only once the wizard is
+   live: with JS off every step is on the page and one bar is enough. */
+.wizard.is-wizard .step-nav {
+  position: sticky; bottom: 0; z-index: var(--z-sticky);
+  padding: var(--space-4) 0;
+  background: var(--bg);
+  border-top: 0;
+  box-shadow: 0 -1px 0 var(--border), 0 -10px 16px -12px rgba(28, 27, 25, 0.25);
+}
+
+/* The rail: live preview of the scene being edited, the build summary and
+   the two submit buttons. */
+.build-rail { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-6); }
+.build-rail .card { padding: var(--space-4); margin: 0; }
+.build-rail .build-summary {
+  padding: 0; border: 0; background: none;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--text-xs);
+}
+.build-rail .build-cta { flex-direction: column; margin-top: var(--space-4); }
+.build-rail .build-cta .button { min-width: 0; width: 100%; justify-content: center; }
+.build-rail .build-progress { margin-top: var(--space-3); }
+.build-rail .hint { margin-top: var(--space-3); font-size: var(--text-xs); }
+
+.rail-head { margin-bottom: var(--space-3); }
+.rail-phone {
+  position: relative;
+  width: 168px; aspect-ratio: 9 / 16;
+  margin: 0 auto;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--stage);
+  box-shadow: var(--shadow-2);
+}
+.rail-phone [data-rail-media], .rail-phone img, .rail-phone video {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+}
+.rail-overlay {
+  position: absolute; left: var(--space-3); right: var(--space-3); bottom: 22%;
+  color: #fff; text-align: center;
+  font-weight: 700; font-size: var(--text-sm); line-height: 1.3;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+  overflow-wrap: anywhere;
+}
+.rail-overlay:empty { display: none; }
+.rail-empty .rail-phone { display: grid; place-items: center; color: var(--text-faint); background: var(--surface-2); box-shadow: none; }
+.rail-strip { display: flex; gap: 3px; margin-top: var(--space-3); }
+.rail-strip button {
+  flex: 1; min-width: 0; height: 14px; padding: 5px 0;
+  border: 0; background: none; cursor: pointer;
+}
+.rail-strip button::before {
+  content: ""; display: block; height: 4px;
+  border-radius: var(--radius-full); background: var(--surface-3);
+}
+.rail-strip button:hover::before { background: var(--border-strong); }
+.rail-strip button[aria-current="true"]::before { background: var(--accent); }
+.rail-note { text-align: center; }
+
+/* Scene rows lay their two fields side by side whenever the script card is
+   wide enough — measured on the card, not the window, since the rail
+   changes how wide the card is. */
+.script-languages .tab-panel { container: script-card / inline-size; }
+@container script-card (min-width: 720px) {
+  .segment-row .seg-fields {
+    display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .segment-row .scene-actions { flex-direction: row; flex-wrap: wrap; align-items: center; }
+}
+
+@media (min-width: 1100px) {
+  .build-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    column-gap: var(--space-6);
+    align-items: start;
+  }
+  .build-layout > * { grid-column: 1; min-width: 0; }
+  /* Spans every row the steps can occupy, so it can stick for the whole page. */
+  .build-layout > .build-rail {
+    grid-column: 2; grid-row: 1 / span 12;
+    position: sticky; top: 84px;
+    margin-top: 0;
+    max-height: calc(100vh - 100px);
+    overflow-y: auto;
+  }
+  /* The rail's strip replaces the thumbnail timeline above the rows. */
+  .build-layout .scene-timeline { display: none; }
+  .build-layout .segment-row.is-active {
+    margin-inline: calc(-1 * var(--space-5));
+    padding-inline: var(--space-5);
+    background: var(--accent-wash);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+}
+/* Short laptop screens: shrink the phone so Build stays in view without
+   scrolling the rail. */
+@media (min-width: 1100px) and (max-height: 960px) {
+  .rail-phone { width: 128px; }
+  .build-rail .card { padding: var(--space-3) var(--space-4); }
+}
+@media (max-width: 1099px) {
+  .build-rail .rail-preview { display: none; }
+}
+
 @media (max-width: 640px) {
   .script-tools { grid-template-columns: 1fr; }
   main { padding: var(--space-5) var(--space-4) var(--space-8); }
