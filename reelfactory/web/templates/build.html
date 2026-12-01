@@ -886,6 +886,12 @@
       <button type="button" class="button" data-wizard-back>{{ icon("arrow-left", 16) }} Back to script</button>
       <div class="spacer"></div>
       <span class="step-count">Step 3 of 3</span>
+      {#  The same two actions as the rail, in the bar that is always on
+          screen: on a short window the rail's own buttons can sit below its
+          fold. These only forward the click to #queue-btn / #build-btn, so
+          there is still one submit path. Unhidden by the page script. #}
+      <button type="button" class="button" data-proxy="queue-btn" hidden>{{ icon("list", 16) }} <span class="btn-label">Queue in background</span></button>
+      <button type="button" class="button primary" data-proxy="build-btn" hidden>{{ icon("play", 16) }} <span class="btn-label">Build video</span></button>
     </div>
   </section>
 
@@ -1167,6 +1173,14 @@
       var goReview = form.querySelector('[data-go-review]');
       goReview.hidden = onReview;
       goReview.disabled = submissionPending || !draft.ready;
+      form.toggleAttribute('data-on-review', !!stepField && onReview);
+      form.querySelectorAll('[data-proxy]').forEach(function (proxy) {
+        var target = document.getElementById(proxy.dataset.proxy);
+        proxy.hidden = false;
+        proxy.disabled = target.disabled;
+        var mine = proxy.querySelector('.btn-label'), theirs = target.querySelector('.btn-label');
+        if (mine && theirs) mine.textContent = theirs.textContent;
+      });
       form.querySelectorAll('[data-draft-status], [data-review-draft-status]').forEach(function (status) { status.textContent = draft.message; });
       form.querySelectorAll('.step')[1].querySelector('[data-wizard-next]').disabled = submissionPending || !draft.ready;
       var missingButton = document.getElementById('missing-script-btn');
@@ -1179,6 +1193,12 @@
 
     form.addEventListener('wizard:step', fillReview);
     form.querySelector('[data-edit-script]').addEventListener('click', function () { form.querySelectorAll('.step-btn')[1].click(); });
+    form.querySelectorAll('[data-proxy]').forEach(function (proxy) {
+      proxy.addEventListener('click', function () {
+        var target = document.getElementById(proxy.dataset.proxy);
+        if (!target.disabled) form.requestSubmit(target);
+      });
+    });
     form.querySelector('[data-go-review]').addEventListener('click', function () {
       var buttons = form.querySelectorAll('.step-btn');
       buttons[buttons.length - 1].click();

@@ -1620,6 +1620,9 @@ main.workspace { max-width: 1440px; }
 .workspace-rail .build-cta .button { min-width: 0; width: 100%; justify-content: center; }
 .workspace-rail .button[hidden] { display: none; }
 .rail-go-review { width: 100%; justify-content: center; margin-top: var(--space-4); }
+/* On Review the summary and Build matter more than the scene preview, and a
+   short window cannot fit both in the rail. */
+.workspace-layout[data-on-review] .rail-preview { display: none; }
 .workspace-rail .build-progress { margin-top: var(--space-3); }
 .workspace-rail .hint { margin-top: var(--space-3); font-size: var(--text-xs); }
 
