@@ -228,3 +228,33 @@ def test_real_background_render_writes_playable_video_and_recipe(queue, project)
     validate_video(video)
     recipe = json.loads(video.with_suffix(".recipe.json").read_text(encoding="utf-8"))
     assert recipe["runs"][0]["segments"][0]["vo"] == "Reviewed words"
+
+
+def test_delete_removes_job_and_unshared_snapshot_but_never_outputs(queue, project, monkeypatch):
+    calls = []
+    stub_renderer(monkeypatch, calls)
+    job = enqueue(queue, project)
+    queue.drain()
+    again = queue.repeat(job["id"])               # shares the same snapshot
+    snapshot = queue.root / "snapshots" / job["snapshot"]
+    outputs = [project / "out" / o for o in queue.store.get(job["id"], "render")["outputs"]]
+    assert outputs and all(p.exists() for p in outputs)
+
+    queue.delete(job["id"])
+    assert [j["id"] for j in queue.jobs()] == [again["id"]]
+    assert snapshot.is_dir()                       # still needed by the copy
+
+    queue.delete(again["id"])
+    assert queue.jobs() == []
+    assert not snapshot.exists()
+    assert all(p.exists() for p in outputs)        # finished videos are the user's
+
+
+def test_running_job_cannot_be_deleted(queue, project):
+    job = enqueue(queue, project)
+    queue.store.update(job["id"], {"status": "running"}, states={"queued"})
+    with pytest.raises(ValueError, match="rendering"):
+        queue.delete(job["id"])
+    assert queue.store.get(job["id"], "render")["status"] == "running"
+    with pytest.raises(ValueError, match="no longer exists"):
+        queue.delete("missing")

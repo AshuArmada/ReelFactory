@@ -24,6 +24,8 @@
           card.querySelector('[data-action="stop"]').hidden = job.status !== 'running' || !!job.cancel_requested;
           card.querySelector('[data-action="retry"]').hidden = ['failed', 'interrupted', 'cancelled'].indexOf(job.status) < 0;
           card.querySelector('[data-action="repeat"]').hidden = job.status !== 'completed';
+          var remove = card.querySelector('[data-action="delete"]');
+          if (remove) remove.hidden = job.status === 'running';
           var list = card.querySelector('[data-outputs]');
           job.outputs.forEach(function (output) {
             if (Array.from(list.children).some(function (li) { return li.dataset.output === output; })) return;
