@@ -177,7 +177,24 @@ code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.9
   box-shadow: var(--shadow-1);
 }
 
-.topbar nav { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.topbar nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+/* Workflow pages first, then a hairline, then the tools you visit rarely. */
+.topbar .nav-divider { width: 1px; height: 24px; margin: 0 var(--space-2); background: var(--border); }
+.topbar nav a.nav-utility { padding-inline: var(--space-3); }
+.topbar .nav-toggle { display: none; }
+@media (max-width: 760px) {
+  /* Phones: one row (logo + Menu); the links open as a list beneath. */
+  .js .topbar { flex-wrap: wrap; }
+  .js .topbar .nav-toggle:not([hidden]) { display: inline-flex; gap: var(--space-2); }
+  .js .topbar nav { display: none; }
+  .js .topbar.nav-open nav {
+    display: flex; flex-direction: column; align-items: stretch;
+    flex-basis: 100%;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+  }
+  .js .topbar.nav-open .nav-divider { width: auto; height: 1px; margin: var(--space-1) 0; }
+}
 .topbar nav a {
   display: inline-flex;
   align-items: center;
@@ -662,7 +679,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 }
 
 /* --- photos -------------------------------------------------------------- */
-.photos { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+.photos { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); padding: 0; margin: 0; }
 .photo-tile {
   display: block; padding: 0;
   list-style: none;
@@ -702,7 +719,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   background: var(--surface-2);
 }
 .photo-tile .tile-foot {
-  display: flex; align-items: center; gap: var(--space-2);
+  display: flex; flex-direction: row; align-items: center; gap: var(--space-2);
   min-height: 40px;
   padding: var(--space-2) var(--space-3);
   font-size: var(--text-xs);
@@ -813,7 +830,38 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   color: var(--accent-text);
 }
 .photo-tile .tile-visual.is-stale .tile-visual-head { color: var(--danger); }
-.photo-tile .tile-visual p { overflow-wrap: anywhere; }
+.photo-tile .tile-visual summary { display: block; cursor: pointer; list-style: none; }
+.photo-tile .tile-visual summary::-webkit-details-marker { display: none; }
+.photo-tile .tile-visual-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.photo-tile .tile-visual[open] .tile-visual-text { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+.photo-tile .tile-visual:not([open]) summary::after {
+  content: "More"; display: block; margin-top: var(--space-1);
+  font-weight: 650; color: var(--accent-text);
+}
+.photo-tile .tile-visual[open] summary::after {
+  content: "Less"; display: block; margin-top: var(--space-1);
+  font-weight: 650; color: var(--accent-text);
+}
+
+/* Once app.js has turned "View photo issues" into a dialog button, it rides
+   on the photo itself as a badge instead of taking a row of the tile. */
+.photo-tile { position: relative; }
+.photo-tile .photo-issues-trigger {
+  position: absolute; top: var(--space-2); left: var(--space-2); z-index: 1;
+  margin: 0;
+  min-height: 28px; padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+  background: var(--surface);
+  border-color: var(--danger-border);
+  box-shadow: var(--shadow-2);
+}
 
 /* Photo analysis is part of choosing and ordering photos, not a separate
    destination. It deliberately uses the same card language as the rest of
@@ -1390,35 +1438,70 @@ details.reveal > summary:hover { color: var(--text); }
 details.reveal[open] > summary .chev { transform: rotate(180deg); }
 details.reveal .chev { transition: transform var(--dur) var(--ease); }
 
-.output-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--space-4); }
-.output-row {
-  display: flex; align-items: center; gap: var(--space-4);
-  padding: var(--space-3);
+/* Finished files: a thumbnail grid of videos, then a compact caption list.
+   Ticking Select marks a file for "Delete selected". */
+.output-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-4);
+}
+.output-card {
+  display: flex; flex-direction: column;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow-1);
-  cursor: pointer;
+  overflow: hidden;
   transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
-.output-row:hover { border-color: var(--border-strong); }
-.output-row:has(.output-check:checked) { border-color: var(--danger); background: var(--danger-wash); }
-.output-row video {
-  width: 96px; aspect-ratio: 9 / 16;
-  flex: none;
-  border-radius: var(--radius-sm);
+.output-card:hover { border-color: var(--border-strong); }
+.output-card video {
+  display: block; width: 100%; aspect-ratio: 9 / 16;
   background: var(--stage);
-  object-fit: cover;
+  object-fit: contain;
 }
-.output-row .file-meta { flex: 1; min-width: 0; }
-.output-row .file-name {
+.output-card .file-meta { padding: var(--space-3) var(--space-3) 0; }
+.output-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  margin-top: auto;
+  padding: var(--space-3);
+}
+.output-actions .output-select { margin-left: auto; }
+
+.output-files {
+  list-style: none; margin: var(--space-4) 0 0; padding: 0;
+  display: flex; flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.output-files:not(:has(li)) { display: none; }
+.output-file {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-3);
+}
+.output-file + .output-file { border-top: 1px solid var(--border); }
+.output-file .file-meta { flex: 1; min-width: 0; }
+
+.output-select {
+  flex-direction: row; align-items: center; gap: var(--space-2);
+  font-size: var(--text-xs); font-weight: 550; color: var(--text-muted);
+  cursor: pointer;
+}
+.output-select input { width: 16px; height: 16px; }
+.output-card:has(.output-check:checked),
+.output-file:has(.output-check:checked) { border-color: var(--danger); background: var(--danger-wash); }
+.output-select:has(input:checked) { color: var(--danger); }
+
+.file-meta .file-name {
   font-weight: 600; font-size: var(--text-sm);
-  overflow-wrap: break-word;   /* break long slugs at the dashes, not mid-word */
+  overflow-wrap: anywhere;   /* long slugs break instead of widening the card */
 }
-.output-row .file-sub { color: var(--text-muted); font-size: var(--text-xs); margin-top: 2px; }
-.output-row .thumb-empty {
+.file-meta .file-sub { display: block; color: var(--text-muted); font-size: var(--text-xs); margin-top: 2px; }
+.file-meta a.file-sub { color: var(--accent-text); }
+.output-file .thumb-empty {
   display: grid; place-items: center;
-  width: 56px; height: 56px; flex: none;
+  width: 36px; height: 36px; flex: none;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text-faint);
@@ -1488,6 +1571,193 @@ details.reveal .chev { transition: transform var(--dur) var(--ease); }
 .script-management > .button { margin-top: var(--space-3); }
 .output-library { margin-top: var(--space-6); }
 [data-tts-only][hidden] { display: none; }
+
+/* ===================================================== build workspace = */
+
+/* The build page is an editor, not a form: it takes the width it is given.
+   Below 1100px everything falls back to one column in source order — the
+   steps, then the rail — which is also exactly what JS-off/CSS-off get. */
+main.workspace { max-width: 1440px; }
+
+.step-head-row {
+  display: flex; flex-wrap: wrap; align-items: flex-end;
+  justify-content: space-between; gap: var(--space-3) var(--space-5);
+}
+.step-head-row .script-management { margin-bottom: 0; }
+
+/* Save / Rewrite read as one segmented switch rather than two loose buttons. */
+.script-toolbar {
+  display: inline-flex; gap: var(--space-1); width: max-content; max-width: 100%;
+  padding: var(--space-1);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.script-toolbar .button { border-color: transparent; background: transparent; box-shadow: none; }
+.script-toolbar .button:hover { background: var(--surface); box-shadow: var(--shadow-1); }
+.script-toolbar:not(:has(.button:not([hidden]))) { display: none; }
+
+/* Back / Next never scroll away from a long script. Only once the wizard is
+   live: with JS off every step is on the page and one bar is enough. */
+.wizard.is-wizard .step-nav {
+  position: sticky; bottom: 0; z-index: var(--z-sticky);
+  padding: var(--space-4) 0;
+  background: var(--bg);
+  border-top: 0;
+  box-shadow: 0 -1px 0 var(--border), 0 -10px 16px -12px rgba(28, 27, 25, 0.25);
+}
+
+/* The rail: live preview of the scene being edited, the build summary and
+   the two submit buttons. */
+.workspace-rail { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-6); }
+.workspace-rail .card { padding: var(--space-4); margin: 0; }
+.workspace-rail .build-summary {
+  padding: 0; border: 0; background: none;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--text-xs);
+}
+.workspace-rail .build-cta { flex-direction: column; margin-top: var(--space-4); }
+.workspace-rail .build-cta .button { min-width: 0; width: 100%; justify-content: center; }
+.workspace-rail .build-progress { margin-top: var(--space-3); }
+.workspace-rail .hint { margin-top: var(--space-3); font-size: var(--text-xs); }
+
+.rail-head { margin-bottom: var(--space-3); }
+.rail-phone {
+  position: relative;
+  width: 168px; aspect-ratio: 9 / 16;
+  margin: 0 auto;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--stage);
+  box-shadow: var(--shadow-2);
+}
+.rail-phone [data-rail-media], .rail-phone img, .rail-phone video {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+}
+.rail-overlay {
+  position: absolute; left: var(--space-3); right: var(--space-3); bottom: 22%;
+  color: #fff; text-align: center;
+  font-weight: 700; font-size: var(--text-sm); line-height: 1.3;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+  overflow-wrap: anywhere;
+}
+.rail-overlay:empty { display: none; }
+.rail-empty .rail-phone { display: grid; place-items: center; color: var(--text-faint); background: var(--surface-2); box-shadow: none; }
+.rail-strip { display: flex; gap: 3px; margin-top: var(--space-3); }
+.rail-strip button {
+  flex: 1; min-width: 0; height: 14px; padding: 5px 0;
+  border: 0; background: none; cursor: pointer;
+}
+.rail-strip button::before {
+  content: ""; display: block; height: 4px;
+  border-radius: var(--radius-full); background: var(--surface-3);
+}
+.rail-strip button:hover::before { background: var(--border-strong); }
+.rail-strip button[aria-current="true"]::before { background: var(--accent); }
+.rail-note { text-align: center; }
+
+/* Scene rows lay their two fields side by side whenever the script card is
+   wide enough — measured on the card, not the window, since the rail
+   changes how wide the card is. */
+.script-languages .tab-panel { container: script-card / inline-size; }
+@container script-card (min-width: 720px) {
+  .segment-row .seg-fields {
+    display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .segment-row .scene-actions { flex-direction: row; flex-wrap: wrap; align-items: center; }
+}
+
+@media (min-width: 1100px) {
+  .workspace-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    column-gap: var(--space-6);
+    align-items: start;
+  }
+  .workspace-layout > * { grid-column: 1; min-width: 0; }
+  /* Spans every row the steps can occupy, so it can stick for the whole page. */
+  .workspace-layout > .workspace-rail {
+    grid-column: 2; grid-row: 1 / span 12;
+    position: sticky; top: 84px;
+    margin-top: 0;
+    max-height: calc(100vh - 100px);
+    overflow-y: auto;
+  }
+  /* The rail's strip replaces the thumbnail timeline above the rows. */
+  .workspace-layout .scene-timeline { display: none; }
+  .workspace-layout .segment-row.is-active {
+    margin-inline: calc(-1 * var(--space-5));
+    padding-inline: var(--space-5);
+    background: var(--accent-wash);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+}
+/* Short laptop screens: shrink the phone so Build stays in view without
+   scrolling the rail. */
+@media (min-width: 1100px) and (max-height: 960px) {
+  .rail-phone { width: 128px; }
+  .workspace-rail .card { padding: var(--space-3) var(--space-4); }
+}
+@media (max-width: 1099px) {
+  .workspace-rail .rail-preview { display: none; }
+}
+
+/* --- product editor rail ------------------------------------------------- */
+.product-rail .card { display: flex; flex-direction: column; gap: var(--space-2); }
+.product-rail-cover {
+  display: grid; place-items: center;
+  aspect-ratio: 4 / 3;
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--space-2);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  overflow: hidden;
+  background: var(--surface-2);
+  color: var(--text-faint);
+}
+.product-rail-cover img, .product-rail-cover video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.product-rail-name { font-size: var(--text-lg); overflow-wrap: anywhere; }
+.product-rail .hint:empty, .product-rail-price s:empty { display: none; }
+.product-rail-price { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-lg); }
+.product-rail-price s { font-size: var(--text-sm); }
+.product-rail-chips { gap: var(--space-2); margin-top: var(--space-1); }
+.chip.chip-warn { background: var(--danger-wash); border-color: var(--danger-border); color: var(--danger); }
+.product-rail-actions { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
+.product-rail-actions .button { width: 100%; justify-content: center; }
+.product-rail-manage { font-size: var(--text-sm); color: var(--text-muted); }
+.product-rail-manage:hover { color: var(--text); }
+
+@media (min-width: 1100px) {
+  /* Content that follows a rail layout lines up with its main column. */
+  .workspace-after { margin-right: calc(340px + var(--space-6)); }
+}
+
+/* --- settings pages: side menu instead of a strip of tabs ------------------ */
+@media (min-width: 1100px) {
+  main.settings-page { max-width: 1120px; }
+  .settings-layout.is-tabbed {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    column-gap: var(--space-7);
+    row-gap: var(--space-6);
+    align-items: start;
+    max-width: none;
+  }
+  .settings-layout.is-tabbed > * { grid-column: 2; min-width: 0; }
+  .settings-layout.is-tabbed > .tabs {
+    grid-column: 1; grid-row: 1 / span 10;
+    position: sticky; top: 84px;
+    flex-direction: column;
+    padding: 0; border: 0; background: none;
+    overflow: visible;
+  }
+  .settings-layout .tabs button { flex: none; text-align: left; }
+  .settings-layout .identity-grid:not([hidden]) {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: var(--space-4) var(--space-5);
+  }
+  .settings-layout .identity-grid > .hint { grid-column: 1 / -1; }
+}
+
 
 @media (max-width: 640px) {
   .script-tools { grid-template-columns: 1fr; }

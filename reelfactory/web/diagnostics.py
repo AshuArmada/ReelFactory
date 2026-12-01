@@ -136,7 +136,18 @@ def configure_diagnostics(app, workspace: Path):
 
     @app.errorhandler(500)
     def internal_error(error):
-        # Standalone HTML still works if the failure was in the normal templates.
+        # The normal page first, so the top bar and a way back stay on screen.
+        # If the templates themselves are what broke, fall through to the
+        # standalone HTML below, which needs nothing but this function.
+        try:
+            from flask import render_template
+            return render_template(
+                "error.html", code=500, heading="Something went wrong",
+                message="The request failed. You can share the reference below to help find the cause.",
+                reference=g.request_id,
+            ), 500
+        except Exception:
+            pass
         return (
             "<!doctype html><html lang='en'><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width, initial-scale=1'>"

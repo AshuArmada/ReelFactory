@@ -3,10 +3,11 @@
 {% from "_icons.html" import icon %}
 
 {% block title %}Build {{ slug }} — Reel Factory{% endblock %}
-{% block main_class %}narrow{% endblock %}
+{% block main_class %}workspace{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='scene-editor.css') }}">
 <script defer src="{{ url_for('static', filename='scene-editor.js') }}"></script>
+<script defer src="{{ url_for('static', filename='build-rail.js') }}"></script>
 <script defer src="{{ url_for('static', filename='frame-editor.js') }}"></script>
 <script defer src="{{ url_for('static', filename='ai-video.js') }}"></script>
 <script defer src="{{ url_for('static', filename='reel-preview.js') }}"></script>
@@ -172,7 +173,7 @@
       build from exactly these words. A second button asks the writer for a
       fresh draft instead, optionally with a note about what to change.     #}
   <div id="script-preview">
-    <div class="row" style="margin-bottom: var(--space-4);">
+    <div class="row script-toolbar" style="margin-bottom: var(--space-4);">
       <button type="button" class="button" data-open-script-tool="save-script-panel" hidden>{{ icon("save", 16) }} Save a version</button>
       <button type="button" class="button" data-open-script-tool="rewrite-script-panel" hidden>{{ icon("sparkle", 16) }} Rewrite with instructions</button>
     </div>
@@ -520,7 +521,7 @@
     page was last rendered FROM, not to this route, so without an explicit
     action= here "Build video" clicked right after picking a version would
     silently re-submit to script/pick instead of building anything.        #}
-<form method="post" action="{{ url_for('build_run', slug=slug) }}" class="wizard" id="build-form"
+<form method="post" action="{{ url_for('build_run', slug=slug) }}" class="wizard workspace-layout" id="build-form"
       data-free-nav novalidate
       data-photo-url="{{ url_for('product_photo', slug=slug, filename='__NAME__') }}"
       data-scene-upload-url="{{ url_for('scene_media_upload', slug=slug) }}"
@@ -628,21 +629,23 @@
 
   <!-- ================================================= step 2 — script -->
   <section class="step">
-    <div class="step-head">
-      <h2>Write &amp; edit your script</h2>
-      <p>Edit Voice says and On screen directly below. Choose media for each line, then review your video settings.</p>
-    </div>
+    <div class="step-head-row">
+      <div class="step-head">
+        <h2>Write &amp; edit your script</h2>
+        <p>Edit Voice says and On screen directly below. Choose media for each line, then review your video settings.</p>
+      </div>
 
-    {% if previews or versions or multi %}
-      <details class="reveal script-management">
-        <summary>More script actions {{ icon("chevron-down", 15, "chev") }}</summary>
-      <button type="submit" class="button small" formnovalidate
-              formaction="{{ url_for('script_clear', slug=slug) }}"
-              onclick="return confirm('Clear the current draft and comparisons? Unsaved edits will be lost. Your saved scripts will stay.');">
-        Clear current draft
-      </button>
-      </details>
-    {% endif %}
+      {% if previews or versions or multi %}
+        <details class="reveal script-management">
+          <summary>More script actions {{ icon("chevron-down", 15, "chev") }}</summary>
+        <button type="submit" class="button small" formnovalidate
+                formaction="{{ url_for('script_clear', slug=slug) }}"
+                onclick="return confirm('Clear the current draft and comparisons? Unsaved edits will be lost. Your saved scripts will stay.');">
+          Clear current draft
+        </button>
+        </details>
+      {% endif %}
+    </div>
 
     {% if versions %}
       <input type="hidden" name="steer" value="{{ steer|default('', true) }}">
@@ -838,18 +841,6 @@
       </div>
     </details>
 
-    <dl class="build-summary" id="review-summary">
-      <dt>Videos</dt><dd data-review="count">—</dd>
-      <dt>Language</dt><dd data-review="lang">—</dd>
-      <dt>Shape</dt><dd data-review="aspect">—</dd>
-      <dt>Script by</dt><dd data-review="script">—</dd>
-      <dt>Voice</dt><dd data-review="tts">—</dd>
-      <dt>Quality</dt><dd data-review="preset">—</dd>
-      <dt>Look</dt><dd data-review="template">—</dd>
-      <dt>Visual effects</dt><dd data-review="visual-effects">—</dd>
-      <dt>Music</dt><dd data-review="music">—</dd>
-    </dl>
-
     {% if multi %}
       <div class="notice">
         {{ icon("layers", 18) }}
@@ -889,15 +880,6 @@
       <p id="render-preset-status" class="hint" role="status" aria-live="polite"></p>
     </details>
 
-    <div class="build-cta">
-      <button type="submit" class="button primary large" id="build-btn" {% if not previews and not multi %}disabled{% endif %}>
-        {{ icon("play", 18) }}
-        <span class="btn-label">{{ "Build %d videos"|format(multi|length * chosen.aspect|length) if multi else "Build video" }}</span>
-      </button>
-      <button type="submit" class="button large" id="queue-btn" formaction="{{ url_for('build_queue', slug=slug) }}" {% if not previews and not multi %}disabled{% endif %}>
-        {{ icon("list", 18) }} <span class="btn-label">Queue in background</span>
-      </button>
-    </div>
     <p class="hint">For background rendering, write and review every selected script first. Keep the Reel Factory server running; you can leave this page and work on another reel.</p>
 
     <div class="step-nav">
@@ -907,17 +889,80 @@
     </div>
   </section>
 
+  <!-- ============================================ side rail: preview + build -->
+  {#  On wide screens this sits beside every step and stays in view while the
+      script scrolls; on narrow ones (or with CSS off) it simply follows the
+      steps. The summary and both submit buttons keep their ids, so the page
+      script finds them wherever they live. #}
+  <aside class="workspace-rail" aria-label="Preview and build">
+    {% set rail = previews[0] if previews else None %}
+    {% if rail and rail.segments %}
+      {% set first = rail.segments[0] %}
+      {% set shown = first.photo if first.photo in (product_photos or []) else (product_photos[0] if product_photos else '') %}
+      <section class="card rail-preview" data-rail-preview>
+        <div class="row-between rail-head">
+          <strong>Preview</strong>
+          <span class="chip">Scene <span data-rail-scene>1</span> of <span data-rail-total>{{ rail.segments|length }}</span></span>
+        </div>
+        <div class="rail-phone">
+          <div data-rail-media>
+            {% if shown %}
+              {% if shown|is_clip %}
+                <video muted playsinline preload="metadata" src="{{ url_for('product_photo', slug=slug, filename=shown) }}"></video>
+              {% else %}
+                <img alt="" src="{{ url_for('product_photo', slug=slug, filename=shown) }}">
+              {% endif %}
+            {% endif %}
+          </div>
+          <div class="rail-overlay" data-rail-overlay>{{ first.overlay }}</div>
+        </div>
+        <nav class="rail-strip" data-rail-strip aria-label="Jump to a scene"></nav>
+      </section>
+    {% else %}
+      <section class="card rail-preview rail-empty">
+        <div class="rail-phone">{{ icon("film", 26) }}</div>
+        <p class="hint rail-note">Your scenes appear here once the script is written.</p>
+      </section>
+    {% endif %}
+
+    <section class="card rail-build">
+      <div class="section-label">This build</div>
+      <dl class="build-summary" id="review-summary">
+        <dt>Videos</dt><dd data-review="count">—</dd>
+        <dt>Language</dt><dd data-review="lang">—</dd>
+        <dt>Shape</dt><dd data-review="aspect">—</dd>
+        <dt>Script by</dt><dd data-review="script">—</dd>
+        <dt>Voice</dt><dd data-review="tts">—</dd>
+        <dt>Quality</dt><dd data-review="preset">—</dd>
+        <dt>Look</dt><dd data-review="template">—</dd>
+        <dt>Visual effects</dt><dd data-review="visual-effects">—</dd>
+        <dt>Music</dt><dd data-review="music">—</dd>
+      </dl>
+
+      <div class="build-cta">
+        <button type="submit" class="button primary large" id="build-btn" {% if not previews and not multi %}disabled{% endif %}>
+          {{ icon("play", 18) }}
+          <span class="btn-label">{{ "Build %d videos"|format(multi|length * chosen.aspect|length) if multi else "Build video" }}</span>
+        </button>
+        <button type="submit" class="button" id="queue-btn" formaction="{{ url_for('build_queue', slug=slug) }}" {% if not previews and not multi %}disabled{% endif %}>
+          {{ icon("list", 18) }} <span class="btn-label">Queue in background</span>
+        </button>
+      </div>
+
+      <div class="build-progress" id="build-progress">
+        <div class="spinner" aria-hidden="true"></div>
+        <div style="flex: 1; min-width: 0;">
+          <div><strong id="progress-label">Working…</strong> <span class="tabular muted" id="progress-time"></span></div>
+          <div class="bar" role="progressbar" aria-label="Build in progress"></div>
+        </div>
+      </div>
+
+    </section>
+  </aside>
+
 </form>
 
-<!-- ==================================================== live + results -->
-
-<div class="build-progress" id="build-progress" style="margin-top: var(--space-6);">
-  <div class="spinner" aria-hidden="true"></div>
-  <div style="flex: 1; min-width: 0;">
-    <div><strong id="progress-label">Working…</strong> <span class="tabular muted" id="progress-time"></span></div>
-    <div class="bar" role="progressbar" aria-label="Build in progress"></div>
-  </div>
-</div>
+<!-- ==================================================== results -->
 
 
 <details class="section output-library" {% if just_deleted or delete_failed %}open{% endif %}>
@@ -958,28 +1003,49 @@
         stray Enter keypress in this list can never submit the build.      #}
     <form method="post" action="{{ url_for('output_delete', slug=slug) }}" id="delete-form">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
-      <div class="output-list">
-        {% for name in outputs %}
-          <label class="output-row">
-            <input type="checkbox" name="delete_file" value="{{ name }}" class="output-check"
-                   aria-label="Select {{ name }} for deletion">
-            {% if name.endswith('.mp4') %}
-              <video controls preload="metadata" src="{{ url_for('output_file', slug=slug, filename=name) }}"></video>
-            {% else %}
-              <div class="thumb-empty">{{ icon("list", 20) }}</div>
-            {% endif %}
+      {#  Videos as a thumbnail grid, captions as a short list under them:
+          a caption file has nothing to preview, so a full card for it was
+          mostly empty space. The "#t=0.5" fragment makes the browser paint a
+          real frame instead of a black box before anything is played. The
+          card is a div, not a label, so pressing play never ticks Delete. #}
+      <div class="output-grid">
+        {% for name in outputs if name.endswith('.mp4') %}
+          <div class="output-card">
+            <video controls preload="metadata" playsinline
+                   src="{{ url_for('output_file', slug=slug, filename=name) }}#t=0.5"></video>
             <div class="file-meta">
               <div class="file-name">{{ name }}</div>
-              <div class="file-sub">{{ "video" if name.endswith('.mp4') else "caption text" }}</div>
-              {% if name.endswith('.mp4') %}<a href="{{ url_for('growth.page', video=slug ~ '/' ~ name, _anchor='publish') }}" onclick="event.stopPropagation();">Schedule this reel</a>{% endif %}
+              <a class="file-sub" href="{{ url_for('growth.page', video=slug ~ '/' ~ name, _anchor='publish') }}">Schedule this reel</a>
             </div>
-            <a class="button small" href="{{ url_for('output_file', slug=slug, filename=name) }}" download
-               onclick="event.stopPropagation();" aria-label="Download {{ name }}">
-              {{ icon("download", 15) }} Save
-            </a>
-          </label>
+            <div class="output-actions">
+              <a class="button small" href="{{ url_for('output_file', slug=slug, filename=name) }}" download
+                 aria-label="Download {{ name }}">{{ icon("download", 15) }} Save</a>
+              <label class="output-select">
+                <input type="checkbox" name="delete_file" value="{{ name }}" class="output-check"
+                       aria-label="Select {{ name }} for deletion"> Select
+              </label>
+            </div>
+          </div>
         {% endfor %}
       </div>
+
+      <ul class="output-files">
+        {% for name in outputs if not name.endswith('.mp4') %}
+          <li class="output-file">
+            <span class="thumb-empty">{{ icon("list", 16) }}</span>
+            <div class="file-meta">
+              <div class="file-name">{{ name }}</div>
+              <div class="file-sub">caption text</div>
+            </div>
+            <a class="button small" href="{{ url_for('output_file', slug=slug, filename=name) }}" download
+               aria-label="Download {{ name }}">{{ icon("download", 15) }} Save</a>
+            <label class="output-select">
+              <input type="checkbox" name="delete_file" value="{{ name }}" class="output-check"
+                     aria-label="Select {{ name }} for deletion"> Select
+            </label>
+          </li>
+        {% endfor %}
+      </ul>
     </form>
   {% else %}
     <div class="empty-state">
