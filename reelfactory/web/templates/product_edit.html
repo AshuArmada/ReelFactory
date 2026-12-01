@@ -2,7 +2,7 @@
 {% block page_key %}{{ url_for('product_new') if is_new else url_for('product_edit', slug=slug) }}{% endblock %}
 {% from "_icons.html" import icon %}
 {% block title %}{{ "New product" if is_new else slug }} — Reel Factory{% endblock %}
-{% block main_class %}narrow{% endblock %}
+{% block main_class %}{{ 'narrow' if is_new else 'workspace' }}{% endblock %}
 {% block content %}
 
 {#  One question per screen.  Creating walks 1 -> 2 -> 3 and unlocks as it
@@ -49,7 +49,7 @@
   </div>
 {% endif %}
 
-<form method="post" enctype="multipart/form-data" class="wizard" novalidate
+<form method="post" enctype="multipart/form-data" class="wizard {{ '' if is_new else 'workspace-layout' }}" novalidate
       {% if not is_new %}data-free-nav{% endif %}
       data-start-step="{{ start_step|default(0) }}">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
@@ -175,10 +175,15 @@
               {% endif %}
               {% set visual = photo_analysis.by_name.get(name) if photo_analysis else '' %}
               {% if visual %}
-                <div class="tile-visual {{ 'is-stale' if photo_analysis.state == 'stale' }}">
-                  <div class="tile-visual-head">{{ icon("sparkle", 13) }} Gemini sees</div>
-                  <p>{{ visual }}</p>
-                </div>
+                {#  Clamped to three lines so seventeen descriptions don't turn
+                    the photo grid into a wall of text; open it to read all of
+                    it. A <details> so it works with JS off. #}
+                <details class="tile-visual {{ 'is-stale' if photo_analysis.state == 'stale' }}">
+                  <summary>
+                    <span class="tile-visual-head">{{ icon("sparkle", 13) }} Gemini sees</span>
+                    <span class="tile-visual-text">{{ visual }}</span>
+                  </summary>
+                </details>
               {% endif %}
               {% set credit = photo_credits.get(name) if photo_credits else none %}
               {% if credit %}
@@ -550,7 +555,72 @@
     </div>
   </section>
 
+  {% if not is_new %}
+    {#  What this product looks like at a glance, beside whichever step is
+        open. Name and price follow the fields as you type (see the script
+        below); everything else reflects what is saved. #}
+    <aside class="workspace-rail product-rail" aria-label="Product summary">
+      <section class="card">
+        <div class="product-rail-cover">
+          {% if photos %}
+            {% if photos[0]|is_clip %}
+              <video muted playsinline preload="metadata" src="{{ url_for('product_photo', slug=slug, filename=photos[0]) }}#t=0.5"></video>
+            {% else %}
+              <img alt="" src="{{ url_for('product_photo', slug=slug, filename=photos[0]) }}">
+            {% endif %}
+          {% else %}
+            {{ icon("image", 26) }}
+          {% endif %}
+        </div>
+        <h3 class="product-rail-name" data-rail-field="name_en">{{ data.get('name_en') or slug }}</h3>
+        <p class="hint" data-rail-field="name_hi">{{ data.get('name_hi', '') }}</p>
+        <p class="product-rail-price">
+          <strong data-rail-field="price">{{ data.get('price', '') }}</strong>
+          <s class="muted" data-rail-field="old_price">{{ data.get('old_price', '') }}</s>
+        </p>
+        <div class="row product-rail-chips">
+          <span class="chip">{{ icon("image", 13) }} {{ photos|length if photos else 0 }} photo{{ '' if photos and photos|length == 1 else 's' }}</span>
+          {% if photo_notes %}
+            <span class="chip chip-warn">{{ icon("alert", 13) }} {{ photo_notes|length }} with issues</span>
+          {% endif %}
+          {% if photo_analysis and photo_analysis.state == 'fresh' %}
+            <span class="chip">{{ icon("sparkle", 13) }} Analyzed</span>
+          {% elif photo_analysis and photo_analysis.state == 'stale' %}
+            <span class="chip chip-warn">{{ icon("sparkle", 13) }} Refresh analysis</span>
+          {% endif %}
+        </div>
+        <div class="product-rail-actions">
+          <button type="submit" class="button primary">{{ icon("save", 17) }} Save</button>
+          <a class="button" href="{{ url_for('build_form', slug=slug) }}">{{ icon("play", 16) }} Build a reel</a>
+        </div>
+        <p class="hint">Save first — Build opens a new page.</p>
+        <a class="product-rail-manage" href="#manage-product">Duplicate or delete this product</a>
+      </section>
+    </aside>
+  {% endif %}
+
 </form>
+
+{% if not is_new %}
+<script>
+  /* Mirror the name / price fields into the summary rail as you type. */
+  (function () {
+    var form = document.querySelector('form.workspace-layout');
+    if (!form) return;
+    form.addEventListener('input', function (event) {
+      var target = form.querySelector('[data-rail-field="' + event.target.name + '"]');
+      if (target) target.textContent = event.target.value || (event.target.name === 'name_en' ? {{ slug|tojson }} : '');
+    });
+    /* The manage panel is a closed <details>; a jump to it should open it. */
+    form.querySelectorAll('a[href="#manage-product"]').forEach(function (link) {
+      link.addEventListener('click', function () {
+        var manage = document.getElementById('manage-product');
+        if (manage) manage.open = true;
+      });
+    });
+  })();
+</script>
+{% endif %}
 
 {% if not is_new %}
   {# Controls live in the Photos step but belong to these external forms.
@@ -570,7 +640,7 @@
       because it is harmless; delete asks for the name to be typed, because
       it throws away the photos and every fact entered here, and nothing in
       this tool has an undo.                                              #}
-  <details class="section" id="manage-product" style="margin-top: var(--space-7);" {% if manage_open %}open{% endif %}>
+  <details class="section workspace-after" id="manage-product" style="margin-top: var(--space-7);" {% if manage_open %}open{% endif %}>
     <summary>{{ icon("sliders", 18) }} Manage product <span class="summary-note">duplicate or delete</span>{{ icon("chevron-down", 18, "chev") }}</summary>
   <section class="section-body stack">
     <div class="section-label">Manage this product</div>

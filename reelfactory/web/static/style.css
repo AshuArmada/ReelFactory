@@ -662,7 +662,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 }
 
 /* --- photos -------------------------------------------------------------- */
-.photos { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+.photos { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); padding: 0; margin: 0; }
 .photo-tile {
   display: block; padding: 0;
   list-style: none;
@@ -702,7 +702,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   background: var(--surface-2);
 }
 .photo-tile .tile-foot {
-  display: flex; align-items: center; gap: var(--space-2);
+  display: flex; flex-direction: row; align-items: center; gap: var(--space-2);
   min-height: 40px;
   padding: var(--space-2) var(--space-3);
   font-size: var(--text-xs);
@@ -813,7 +813,38 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   color: var(--accent-text);
 }
 .photo-tile .tile-visual.is-stale .tile-visual-head { color: var(--danger); }
-.photo-tile .tile-visual p { overflow-wrap: anywhere; }
+.photo-tile .tile-visual summary { display: block; cursor: pointer; list-style: none; }
+.photo-tile .tile-visual summary::-webkit-details-marker { display: none; }
+.photo-tile .tile-visual-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.photo-tile .tile-visual[open] .tile-visual-text { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+.photo-tile .tile-visual:not([open]) summary::after {
+  content: "More"; display: block; margin-top: var(--space-1);
+  font-weight: 650; color: var(--accent-text);
+}
+.photo-tile .tile-visual[open] summary::after {
+  content: "Less"; display: block; margin-top: var(--space-1);
+  font-weight: 650; color: var(--accent-text);
+}
+
+/* Once app.js has turned "View photo issues" into a dialog button, it rides
+   on the photo itself as a badge instead of taking a row of the tile. */
+.photo-tile { position: relative; }
+.photo-tile .photo-issues-trigger {
+  position: absolute; top: var(--space-2); left: var(--space-2); z-index: 1;
+  margin: 0;
+  min-height: 28px; padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+  background: var(--surface);
+  border-color: var(--danger-border);
+  box-shadow: var(--shadow-2);
+}
 
 /* Photo analysis is part of choosing and ordering photos, not a separate
    destination. It deliberately uses the same card language as the rest of
@@ -1390,35 +1421,70 @@ details.reveal > summary:hover { color: var(--text); }
 details.reveal[open] > summary .chev { transform: rotate(180deg); }
 details.reveal .chev { transition: transform var(--dur) var(--ease); }
 
-.output-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--space-4); }
-.output-row {
-  display: flex; align-items: center; gap: var(--space-4);
-  padding: var(--space-3);
+/* Finished files: a thumbnail grid of videos, then a compact caption list.
+   Ticking Select marks a file for "Delete selected". */
+.output-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-4);
+}
+.output-card {
+  display: flex; flex-direction: column;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow-1);
-  cursor: pointer;
+  overflow: hidden;
   transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
-.output-row:hover { border-color: var(--border-strong); }
-.output-row:has(.output-check:checked) { border-color: var(--danger); background: var(--danger-wash); }
-.output-row video {
-  width: 96px; aspect-ratio: 9 / 16;
-  flex: none;
-  border-radius: var(--radius-sm);
+.output-card:hover { border-color: var(--border-strong); }
+.output-card video {
+  display: block; width: 100%; aspect-ratio: 9 / 16;
   background: var(--stage);
-  object-fit: cover;
+  object-fit: contain;
 }
-.output-row .file-meta { flex: 1; min-width: 0; }
-.output-row .file-name {
+.output-card .file-meta { padding: var(--space-3) var(--space-3) 0; }
+.output-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  margin-top: auto;
+  padding: var(--space-3);
+}
+.output-actions .output-select { margin-left: auto; }
+
+.output-files {
+  list-style: none; margin: var(--space-4) 0 0; padding: 0;
+  display: flex; flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.output-files:not(:has(li)) { display: none; }
+.output-file {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-3);
+}
+.output-file + .output-file { border-top: 1px solid var(--border); }
+.output-file .file-meta { flex: 1; min-width: 0; }
+
+.output-select {
+  flex-direction: row; align-items: center; gap: var(--space-2);
+  font-size: var(--text-xs); font-weight: 550; color: var(--text-muted);
+  cursor: pointer;
+}
+.output-select input { width: 16px; height: 16px; }
+.output-card:has(.output-check:checked),
+.output-file:has(.output-check:checked) { border-color: var(--danger); background: var(--danger-wash); }
+.output-select:has(input:checked) { color: var(--danger); }
+
+.file-meta .file-name {
   font-weight: 600; font-size: var(--text-sm);
-  overflow-wrap: break-word;   /* break long slugs at the dashes, not mid-word */
+  overflow-wrap: anywhere;   /* long slugs break instead of widening the card */
 }
-.output-row .file-sub { color: var(--text-muted); font-size: var(--text-xs); margin-top: 2px; }
-.output-row .thumb-empty {
+.file-meta .file-sub { display: block; color: var(--text-muted); font-size: var(--text-xs); margin-top: 2px; }
+.file-meta a.file-sub { color: var(--accent-text); }
+.output-file .thumb-empty {
   display: grid; place-items: center;
-  width: 56px; height: 56px; flex: none;
+  width: 36px; height: 36px; flex: none;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text-faint);
@@ -1526,17 +1592,17 @@ main.workspace { max-width: 1440px; }
 
 /* The rail: live preview of the scene being edited, the build summary and
    the two submit buttons. */
-.build-rail { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-6); }
-.build-rail .card { padding: var(--space-4); margin: 0; }
-.build-rail .build-summary {
+.workspace-rail { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-6); }
+.workspace-rail .card { padding: var(--space-4); margin: 0; }
+.workspace-rail .build-summary {
   padding: 0; border: 0; background: none;
   gap: var(--space-2) var(--space-4);
   font-size: var(--text-xs);
 }
-.build-rail .build-cta { flex-direction: column; margin-top: var(--space-4); }
-.build-rail .build-cta .button { min-width: 0; width: 100%; justify-content: center; }
-.build-rail .build-progress { margin-top: var(--space-3); }
-.build-rail .hint { margin-top: var(--space-3); font-size: var(--text-xs); }
+.workspace-rail .build-cta { flex-direction: column; margin-top: var(--space-4); }
+.workspace-rail .build-cta .button { min-width: 0; width: 100%; justify-content: center; }
+.workspace-rail .build-progress { margin-top: var(--space-3); }
+.workspace-rail .hint { margin-top: var(--space-3); font-size: var(--text-xs); }
 
 .rail-head { margin-bottom: var(--space-3); }
 .rail-phone {
@@ -1586,15 +1652,15 @@ main.workspace { max-width: 1440px; }
 }
 
 @media (min-width: 1100px) {
-  .build-layout {
+  .workspace-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 340px;
     column-gap: var(--space-6);
     align-items: start;
   }
-  .build-layout > * { grid-column: 1; min-width: 0; }
+  .workspace-layout > * { grid-column: 1; min-width: 0; }
   /* Spans every row the steps can occupy, so it can stick for the whole page. */
-  .build-layout > .build-rail {
+  .workspace-layout > .workspace-rail {
     grid-column: 2; grid-row: 1 / span 12;
     position: sticky; top: 84px;
     margin-top: 0;
@@ -1602,8 +1668,8 @@ main.workspace { max-width: 1440px; }
     overflow-y: auto;
   }
   /* The rail's strip replaces the thumbnail timeline above the rows. */
-  .build-layout .scene-timeline { display: none; }
-  .build-layout .segment-row.is-active {
+  .workspace-layout .scene-timeline { display: none; }
+  .workspace-layout .segment-row.is-active {
     margin-inline: calc(-1 * var(--space-5));
     padding-inline: var(--space-5);
     background: var(--accent-wash);
@@ -1614,11 +1680,67 @@ main.workspace { max-width: 1440px; }
    scrolling the rail. */
 @media (min-width: 1100px) and (max-height: 960px) {
   .rail-phone { width: 128px; }
-  .build-rail .card { padding: var(--space-3) var(--space-4); }
+  .workspace-rail .card { padding: var(--space-3) var(--space-4); }
 }
 @media (max-width: 1099px) {
-  .build-rail .rail-preview { display: none; }
+  .workspace-rail .rail-preview { display: none; }
 }
+
+/* --- product editor rail ------------------------------------------------- */
+.product-rail .card { display: flex; flex-direction: column; gap: var(--space-2); }
+.product-rail-cover {
+  display: grid; place-items: center;
+  aspect-ratio: 4 / 3;
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--space-2);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  overflow: hidden;
+  background: var(--surface-2);
+  color: var(--text-faint);
+}
+.product-rail-cover img, .product-rail-cover video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.product-rail-name { font-size: var(--text-lg); overflow-wrap: anywhere; }
+.product-rail .hint:empty, .product-rail-price s:empty { display: none; }
+.product-rail-price { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-lg); }
+.product-rail-price s { font-size: var(--text-sm); }
+.product-rail-chips { gap: var(--space-2); margin-top: var(--space-1); }
+.chip.chip-warn { background: var(--danger-wash); border-color: var(--danger-border); color: var(--danger); }
+.product-rail-actions { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
+.product-rail-actions .button { width: 100%; justify-content: center; }
+.product-rail-manage { font-size: var(--text-sm); color: var(--text-muted); }
+.product-rail-manage:hover { color: var(--text); }
+
+@media (min-width: 1100px) {
+  /* Content that follows a rail layout lines up with its main column. */
+  .workspace-after { margin-right: calc(340px + var(--space-6)); }
+}
+
+/* --- settings pages: side menu instead of a strip of tabs ------------------ */
+@media (min-width: 1100px) {
+  main.settings-page { max-width: 1120px; }
+  .settings-layout.is-tabbed {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    column-gap: var(--space-7);
+    row-gap: var(--space-6);
+    align-items: start;
+    max-width: none;
+  }
+  .settings-layout.is-tabbed > * { grid-column: 2; min-width: 0; }
+  .settings-layout.is-tabbed > .tabs {
+    grid-column: 1; grid-row: 1 / span 10;
+    position: sticky; top: 84px;
+    flex-direction: column;
+    padding: 0; border: 0; background: none;
+    overflow: visible;
+  }
+  .settings-layout .tabs button { flex: none; text-align: left; }
+  .settings-layout .identity-grid:not([hidden]) {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: var(--space-4) var(--space-5);
+  }
+  .settings-layout .identity-grid > .hint { grid-column: 1 / -1; }
+}
+
 
 @media (max-width: 640px) {
   .script-tools { grid-template-columns: 1fr; }

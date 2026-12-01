@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Brand settings — Reel Factory{% endblock %}
-{% block main_class %}narrow{% endblock %}
+{% block main_class %}narrow settings-page{% endblock %}
 {% block content %}
 
 {#  Settings, not a flow -- so this one gets tabs rather than a wizard: you
@@ -85,7 +85,7 @@
   <div class="notice" role="status">Brand settings saved.</div>
 {% endif %}
 
-<form method="post" enctype="multipart/form-data" class="tabbed stack-lg" data-start-tab="{{ request.form.get('_ui_tab', request.args.get('tab', '0')) }}">
+<form method="post" enctype="multipart/form-data" class="tabbed stack-lg settings-layout" data-start-tab="{{ request.form.get('_ui_tab', request.args.get('tab', '0')) }}">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
 
   <div class="tabs" role="tablist" aria-label="Brand settings sections">
@@ -96,7 +96,7 @@
   </div>
 
   <!-- ============================================== panel 1 — identity -->
-  <section class="tab-panel stack" role="tabpanel" id="panel-1" aria-labelledby="tab-1">
+  <section class="tab-panel stack identity-grid" role="tabpanel" id="panel-1" aria-labelledby="tab-1">
     <p class="hint">{{ panels[0][2] }}</p>
     {% for key, label in text_fields %}
       <label>{{ label }}
