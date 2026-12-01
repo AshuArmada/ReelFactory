@@ -46,6 +46,8 @@ def action(id, action):
         elif action == "repeat":
             queue().repeat(id)
             queue().start()
+        elif action == "delete":
+            queue().delete(id)
         else:
             return "No such action.", 404
     except ValueError as exc:

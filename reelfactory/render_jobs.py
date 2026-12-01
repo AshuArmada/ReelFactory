@@ -168,6 +168,31 @@ class RenderQueue:
                 "total": job["total"], "outputs": [], "attempt": 0, "error": "", "history": [],
                 "elapsed_seconds": 0, "source_job_id": id})
 
+    def delete(self, id):
+        """Remove a job from the list, and its media snapshot once no other job
+        (a "Render again" copy shares it) still needs it. Finished videos in
+        out/ are the user's files and are never touched here. A running job
+        must be stopped first: the renderer is reading its snapshot."""
+        with file_lock(self.root / "enqueue"):
+            with self.store.connection() as db:
+                # One IMMEDIATE transaction for check + delete, so the worker
+                # cannot claim a queued job in between.
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute("SELECT data FROM records WHERE id=? AND kind='render'", (id,)).fetchone()
+                if not row:
+                    raise ValueError("This job no longer exists.")
+                job = json.loads(row[0])
+                if job.get("status") == "running":
+                    raise ValueError("This job is rendering. Use Stop after current video, then delete it once it has stopped.")
+                db.execute("DELETE FROM records WHERE id=? AND kind='render'", (id,))
+            snapshot = job.get("snapshot", "")
+            if snapshot and not any(j.get("snapshot") == snapshot for j in self.jobs()):
+                target = (self.root / "snapshots" / snapshot).resolve()
+                # Only ever a direct child of snapshots/, whatever the record says.
+                if target.parent == (self.root / "snapshots").resolve() and target.is_dir():
+                    shutil.rmtree(target, ignore_errors=True)
+        return job
+
     def start(self):
         with self._guard:
             if self._thread is None or not self._thread.is_alive():

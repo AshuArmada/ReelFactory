@@ -47,6 +47,14 @@
       <button type="submit" class="button small">{{ label }}</button>
     </form>
     {% endfor %}
+    {#  Delete is offered for anything that is not rendering right now; a
+        running job is stopped first. Finished videos stay in out/. #}
+    <form method="post" data-action="delete" action="{{ url_for('render_jobs.action', id=job.id, action='delete') }}"
+          {% if job.status == 'running' %}hidden{% endif %}
+          onsubmit="return confirm('Delete this job from the list? Its saved snapshot is removed. Finished videos stay in the product's output folder.');">
+      <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
+      <button type="submit" class="button small danger">{{ icon("trash", 14) }} Delete job</button>
+    </form>
   </div>
   <ul data-outputs>
   {% for output in job.outputs %}

@@ -96,3 +96,15 @@ def test_render_page_download_and_growth_handoff(client, queue, project, monkeyp
     assert "attachment" in recipe.headers["Content-Disposition"]
     assert client.get("/renders/status").json["jobs"][0]["status"] == "completed"
 
+
+
+def test_delete_button_and_route(client, queue, project, monkeypatch):
+    job = enqueue(queue, project)
+    html = client.get("/renders").get_data(as_text=True)
+    assert "Delete job" in html
+    response = client.post(f"/renders/{job['id']}/delete")
+    assert response.status_code == 302
+    assert queue.jobs() == []
+    # A second delete (stale tab) explains itself instead of erroring.
+    again = client.post(f"/renders/{job['id']}/delete")
+    assert again.status_code == 400 and b"no longer exists" in again.data
