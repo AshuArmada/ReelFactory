@@ -230,6 +230,13 @@ def _edge(lines, voice: str, rate: str, outdir: Path):
     except TTSError:
         raise
     except Exception as exc:
+        if getattr(exc, "status", None) == 403:
+            raise TTSError(
+                f"Edge TTS was rejected (HTTP 403): {exc}. Microsoft now requires the "
+                "Sec-MS-GEC v2 token; upgrade edge-tts with: "
+                "python -m pip install --upgrade \"edge-tts>=7.4.2\". "
+                "If the error persists after upgrading, try another TTS backend."
+            ) from exc
         raise TTSError(
             f"Edge TTS failed ({exc.__class__.__name__}: {exc}). It needs an internet "
             "connection. Check the voice name is valid — list them with:  edge-tts --list-voices"

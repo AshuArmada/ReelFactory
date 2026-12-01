@@ -1188,7 +1188,9 @@ and does not change provider selection or rendering behavior.
 **Hindi text shows as boxes** — no Devanagari font installed. See step 1, or set
 `font_hi` in `brand.yaml` to a font you already have.
 
-**"Edge TTS failed"** — no internet, or a firewall is blocking it. Try
+**"Edge TTS failed"** — no internet, or a firewall is blocking it. For HTTP 403,
+upgrade Edge TTS with `python -m pip install --upgrade "edge-tts>=7.4.2"`; older
+versions use a token format Microsoft no longer accepts. Otherwise try
 `--tts gtts`, or `--tts silent` to check the visuals without a voice.
 
 **Text runs off the screen** — shorten that USP in `product.yaml`, or set an
