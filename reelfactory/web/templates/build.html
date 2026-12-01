@@ -437,7 +437,7 @@
 {% endif %}
 
 {% if queued %}
-  <div class="notice" role="status">Added to the background render queue. <a href="{{ url_for('render_jobs.page') }}">View renders</a></div>
+  <div class="notice ok" role="status" data-scroll-result style="margin-bottom: var(--space-5);">{{ icon("check-circle", 18) }}<div class="notice-body"><strong>Added to the background render queue.</strong> <a href="{{ url_for('render_jobs.page') }}">View renders</a></div></div>
 {% endif %}
 {% if error %}
   {#  Shared by every route on this page -- building, writing a script,
@@ -939,6 +939,13 @@
         <dt>Music</dt><dd data-review="music">—</dd>
       </dl>
 
+      {#  Building is gated on the Review step: the rail shows the summary on
+          every step, but the buttons that spend minutes (and voice credits)
+          only appear once you have looked at the settings. With JS off all
+          steps are on the page at once, so nothing is hidden. #}
+      <button type="button" class="button primary large rail-go-review" data-go-review hidden>
+        Review &amp; build {{ icon("arrow-right", 16) }}
+      </button>
       <div class="build-cta">
         <button type="submit" class="button primary large" id="build-btn" {% if not previews and not multi %}disabled{% endif %}>
           {{ icon("play", 18) }}
@@ -1149,9 +1156,17 @@
       set('music', form.querySelector('[name="no_music"]').checked ? 'None' : 'Background music, ducked under the voice');
 
       var build = document.getElementById('build-btn');
+      var queue = document.getElementById('queue-btn');
       var draft = draftState();
       build.disabled = submissionPending || n === 0 || !draft.ready;
-      document.getElementById('queue-btn').disabled = build.disabled;
+      queue.disabled = build.disabled;
+      // Only the Review step builds; elsewhere the rail offers the way there.
+      var stepField = form.querySelector('[name="_ui_step"]');
+      var onReview = !stepField || Number(stepField.value) === form.querySelectorAll('.step').length - 1;
+      build.hidden = queue.hidden = !onReview;
+      var goReview = form.querySelector('[data-go-review]');
+      goReview.hidden = onReview;
+      goReview.disabled = submissionPending || !draft.ready;
       form.querySelectorAll('[data-draft-status], [data-review-draft-status]').forEach(function (status) { status.textContent = draft.message; });
       form.querySelectorAll('.step')[1].querySelector('[data-wizard-next]').disabled = submissionPending || !draft.ready;
       var missingButton = document.getElementById('missing-script-btn');
@@ -1164,6 +1179,10 @@
 
     form.addEventListener('wizard:step', fillReview);
     form.querySelector('[data-edit-script]').addEventListener('click', function () { form.querySelectorAll('.step-btn')[1].click(); });
+    form.querySelector('[data-go-review]').addEventListener('click', function () {
+      var buttons = form.querySelectorAll('.step-btn');
+      buttons[buttons.length - 1].click();
+    });
 
     /* Shape, voice, quality and music now sit ON the review step, so the
        summary above them has to follow them rather than being filled in once

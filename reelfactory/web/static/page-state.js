@@ -95,8 +95,22 @@
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
     window.addEventListener(name, function () { interrupted = true; }, {once: true, passive: true});
   });
+  /* A page that comes back with something to say -- an error, "added to the
+     queue", a finished video -- shows that instead of the old position.
+     Restoring the old scroll left those messages above the fold, so a
+     failed script or a successful queue looked like nothing had happened. */
+  function result() {
+    return Array.from(document.querySelectorAll('[data-scroll-result], main [role="alert"]'))
+      .find(function (element) { return element.getClientRects().length; }) || null;
+  }
   function restore() {
     if (interrupted) return;
+    var message = result();
+    if (message) {
+      var top = scrollY + message.getBoundingClientRect().top - 96;
+      window.scrollTo({left: 0, top: top < 0 ? 0 : top, behavior: 'instant'});
+      return;
+    }
     var element = locate(pending.anchor);
     var y = element && element.getClientRects().length
       ? scrollY + element.getBoundingClientRect().top - pending.anchor.top : pending.y;

@@ -1618,6 +1618,8 @@ main.workspace { max-width: 1440px; }
 }
 .workspace-rail .build-cta { flex-direction: column; margin-top: var(--space-4); }
 .workspace-rail .build-cta .button { min-width: 0; width: 100%; justify-content: center; }
+.workspace-rail .button[hidden] { display: none; }
+.rail-go-review { width: 100%; justify-content: center; margin-top: var(--space-4); }
 .workspace-rail .build-progress { margin-top: var(--space-3); }
 .workspace-rail .hint { margin-top: var(--space-3); font-size: var(--text-xs); }
 
