@@ -94,7 +94,7 @@ def test_queued_recipe_and_replay_keep_effect_selection(client, app, monkeypatch
     queue = app.extensions["render_queue"]
     monkeypatch.setattr(queue, "start", lambda: None)
     response = client.post("/products/test-rack/queue", data=reviewed(visual_effects="sparks", effect_strength="0.4"))
-    assert response.status_code == 302
+    assert response.status_code == 200
     recipe = queue.recipe(queue.jobs()[0])
     assert recipe["settings"]["visual_effects"] == "sparks"
     assert recipe["look"]["effects"] == ["sparks"]

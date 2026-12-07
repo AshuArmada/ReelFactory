@@ -44,6 +44,63 @@ def test_host_and_upload_limits(app):
     assert client.post("/products/new", data={"name": "x" * 100}).status_code == 413
 
 
+def test_outputs_reveal_checks_containment_and_returns_path(client, project):
+    target = project / "out" / "test-rack" / "video.mp4"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"video")
+    response = client.post("/outputs/reveal", json={"slug": "test-rack", "filename": "video.mp4"})
+    assert response.status_code == 200
+    assert response.json == {"ok": True, "path": str(target)}
+    assert client.post("/outputs/reveal", json={"slug": "../outside"}).status_code == 400
+    assert client.post("/outputs/reveal", json={"slug": "test-rack", "filename": "../secret"}).status_code == 400
+
+
+def test_api_test_rejects_unknown_provider(client):
+    response = client.post("/settings/apis/test", json={"provider": "unknown"})
+    assert response.status_code == 400
+    assert response.json["provider"] == "unknown"
+    assert response.json["ok"] is False
+
+
+def test_voice_sample_route_caches_audio(client, project, monkeypatch):
+    from types import SimpleNamespace
+    from reelfactory.web import app as web_app
+    def synthesize(lines, lang, voice, rate, outdir, **kwargs):
+        audio = outdir / "seg00.mp3"
+        audio.write_bytes(b"sample")
+        return [SimpleNamespace(path=audio)]
+    monkeypatch.setattr(web_app.rf_voice, "synthesize", synthesize)
+    response = client.post("/brand/voice-sample", json={"lang": "en"})
+    assert response.status_code == 200 and response.json["ok"]
+    assert client.get(response.json["url"]).data == b"sample"
+
+
+def test_hooks_and_batch_queue_contracts(client, app, monkeypatch):
+    from reelfactory.script import Segment
+    monkeypatch.setattr("reelfactory.web.app.rf_cli._build_segment_variants",
+                        lambda *args, **kwargs: [[Segment("hook", "A great opening", "Opening")]])
+    hooks = client.post("/products/test-rack/script/hooks", json={"lang": "en", "count": 1})
+    assert hooks.status_code == 200 and hooks.json["hooks"] == [
+        {"voice": "A great opening", "on_screen": "Opening"}]
+    queue = app.extensions["render_queue"]
+    queued = []
+    monkeypatch.setattr(queue, "enqueue", lambda product, brand, args, aspects, runs: queued.append(product.slug))
+    monkeypatch.setattr(queue, "start", lambda: None)
+    response = client.post("/products/batch-queue", json={"slugs": ["test-rack"], "langs": ["en"]})
+    assert response.status_code == 200
+    assert response.json == {"ok": True, "queued": ["test-rack"], "errors": []}
+    assert queued == ["test-rack"]
+
+
+def test_photo_order_keeps_unicode_spaced_names():
+    from werkzeug.datastructures import MultiDict
+    from reelfactory.web.app import _form_photo_order
+    photos = {"फ़ोटो का नाम.jpg", "Second image.png"}
+    form = MultiDict([("photo_name", "Second image.png"), ("photo_pos", "2"),
+                      ("photo_name", "फ़ोटो का नाम.jpg"), ("photo_pos", "1")])
+    assert _form_photo_order(form, photos) == ["फ़ोटो का नाम.jpg", "Second image.png"]
+
+
 @pytest.mark.parametrize("key", ["logo", "music"])
 def test_repair_cannot_expose_external_asset(client, project, tmp_path, key):
     import yaml

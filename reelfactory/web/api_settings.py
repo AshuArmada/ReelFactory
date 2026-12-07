@@ -4,7 +4,10 @@ from pathlib import Path
 import secrets
 import tempfile
 from threading import Lock
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, quote
+import time
+import urllib.request
+import urllib.error
 
 from flask import Blueprint, current_app, redirect, render_template, request, session, url_for
 
@@ -45,6 +48,8 @@ CAPABILITIES = {
     'elevenlabs': ['Narration', 'AI video'], 'pexels': ['Stock photos'], 'pixabay': ['Stock photos'],
     'postiz': ['Scheduling', 'Analytics'], 'tavily': ['Web research'],
 }
+PROVIDER_MARKS = {"gemini": "G", "inception": "I", "local": ">_", "elevenlabs": "Ⅱ",
+                  "pexels": "P", "pixabay": "px", "postiz": "Po", "tavily": "T"}
 
 
 def _entries(text):
@@ -157,7 +162,7 @@ def page():
                 value = request.form[name][:4096]
             models_ui.append(dict(name=name, label=label, value=value, external=bool(os.environ.get(name))))
         configured = any(item['configured'] for item in secrets_ui)
-        cards.append(dict(key=key, title=title, note=note, keys=secrets_ui, fields=models_ui,
+        cards.append(dict(key=key, title=title, mark=PROVIDER_MARKS[key], note=note, keys=secrets_ui, fields=models_ui,
                           configured=configured, capabilities=CAPABILITIES[key],
                           state='Key available' if configured else ('No key required' if key == 'local' else 'Not configured')))
     saved_provider = request.args.get('saved')
@@ -167,6 +172,62 @@ def page():
         saved_title=saved_title, configured_count=sum(card['configured'] for card in cards)), status))
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+@bp.post('/settings/apis/test')
+def test_provider():
+    payload = request.get_json(silent=True) or {}
+    provider = payload.get('provider')
+    if provider not in PROVIDERS:
+        return {'ok': False, 'provider': provider, 'message': 'Unknown provider.', 'latency_ms': 0}, 400
+    started = time.monotonic()
+    env = Path(current_app.config['API_ENV_PATH'])
+    values = dict(_entries(_read_env(env)))
+    names = {
+        'gemini': ('GEMINI_API_KEY', 'https://generativelanguage.googleapis.com/v1beta/models'),
+        'inception': ('INCEPTION_API_KEY', 'https://api.inceptionlabs.ai/v1/models'),
+        'local': ('', ''), 'elevenlabs': ('ELEVENLABS_API_KEY', 'https://api.elevenlabs.io/v1/voices'),
+        'pexels': ('PEXELS_API_KEY', 'https://api.pexels.com/v1/curated?per_page=1'),
+        'pixabay': ('PIXABAY_API_KEY', 'https://pixabay.com/api/?per_page=3'),
+        'postiz': ('POSTIZ_API_KEY', 'https://api.postiz.com/public/v1/integrations'),
+        'tavily': ('TAVILY_API_KEY', 'https://api.tavily.com/'),
+    }
+    keyname, url = names[provider]
+    key = os.environ.get(keyname) or values.get(keyname.lower(), '')
+    message, ok = '', False
+    try:
+        if provider == 'local':
+            data = read_yaml(Path(current_app.config['API_BRAND_PATH'])) if Path(current_app.config['API_BRAND_PATH']).exists() else {}
+            base = (data.get('local_base_url') or 'http://localhost:11434').rstrip('/')
+            req = urllib.request.Request(base + '/api/tags', method='GET')
+        elif not key:
+            message = 'No API key is configured.'
+        else:
+            headers = {'Authorization': f'Bearer {key}'}
+            if provider == 'gemini':
+                url += '?key=' + quote(key)
+                headers.pop('Authorization', None)
+            elif provider == 'pexels':
+                headers = {'Authorization': key}
+            elif provider == 'pixabay':
+                url += '&key=' + quote(key)
+                headers = {}
+            elif provider == 'elevenlabs':
+                headers = {'xi-api-key': key}
+            elif provider == 'tavily':
+                message, ok = 'Key is configured; connectivity check skipped to avoid a search request.', True
+                req = None
+            req = urllib.request.Request(url, headers=headers, method='GET') if provider != 'tavily' else None
+        if 'req' in locals() and req is not None:
+            with urllib.request.urlopen(req, timeout=5) as response:
+                ok = 200 <= response.status < 300
+                message = 'Connection succeeded.' if ok else f'Provider returned HTTP {response.status}.'
+        elif not message:
+            message = 'Connection check could not be completed.'
+    except (OSError, urllib.error.URLError, ValueError) as exc:
+        message = 'Could not connect: ' + str(exc)[:180]
+    return {'ok': ok, 'provider': provider, 'message': message,
+            'latency_ms': max(0, int((time.monotonic() - started) * 1000))}
 
 
 def register(app, brand_path):

@@ -154,7 +154,17 @@ def draft():
         raise ValueError("Enter the local date and time for your post.")
     values["scheduled_at"] = local_time + offset
     client = Postiz(config_root())
-    growth.create_draft(store(), current_app.config["GROWTH_OUT"], values, client.accounts())
+    try:
+        accounts = client.accounts()
+        store().add("accounts", {"items": accounts, "provider_url": client.base})
+    except Exception:
+        # Draft composition is local state; a cached account list is enough to
+        # preserve the selected destination while Postiz is offline.
+        cached = store().list("accounts")
+        snapshot = next((row for row in reversed(cached)
+                         if row.get("provider_url") == client.base), None)
+        accounts = snapshot.get("items", []) if snapshot else []
+    growth.create_draft(store(), current_app.config["GROWTH_OUT"], values, accounts)
     return redirect(url_for("growth.page", _anchor="queue"))
 
 
