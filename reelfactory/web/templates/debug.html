@@ -4,9 +4,9 @@
 {% block content %}
 <div class="page-head"><div><h1>Debug activity</h1>
 <p class="subtitle">See what the app is doing. Keep this tab open while you work in another tab.</p></div></div>
-<div class="card" style="padding: var(--space-5);">
+<div class="card">
   <div class="row-between">
-    <label><input id="debug-live" type="checkbox" checked> Live updates</label>
+    <label><input id="debug-live" type="checkbox" checked> <span>Live updates</span></label>
     <a class="button" href="{{ url_for('debugger.download') }}">Download report</a>
   </div>
   <p class="hint">Tracks writes, script requests, photo analysis and builds. Last 100 requests, up to 200 events each.

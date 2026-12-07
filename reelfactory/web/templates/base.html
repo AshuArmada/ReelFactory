@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#faf9f7">
+  <meta name="theme-color" content="#f7f4ee">
   <meta name="csrf-token" content="{{ request_token() }}">
   <title>{% block title %}Reel Factory{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
@@ -31,8 +31,10 @@
     <button type="button" class="button ghost nav-toggle" aria-expanded="false" aria-controls="primary-nav" hidden>
       {{ icon("list", 18) }}<span>Menu</span>
     </button>
+    <a class="queue-pill" href="{{ url_for('render_jobs.page') }}" data-global-queue hidden aria-live="polite"></a>
+    <button class="button ghost" type="button" data-shortcuts-open aria-haspopup="dialog" aria-label="Keyboard shortcuts"><span class="kbd-key">?</span></button>
     <nav aria-label="Primary" id="primary-nav">
-      <a href="{{ url_for('index') }}" {% if request.endpoint in ('index', 'product_new', 'product_create', 'product_edit', 'product_update', 'build_form', 'build_run', 'script_preview', 'stock_find', 'stock_search', 'stock_add') %}aria-current="page"{% endif %}>
+      <a href="{{ url_for('index') }}" {% if request.endpoint in ('index', 'product_new', 'product_create', 'product_edit', 'product_update', 'build_form', 'build_run', 'script_preview', 'stock_find', 'stock_search', 'stock_add', 'script_variants', 'script_pick', 'script_compare', 'script_save', 'script_load', 'script_clear', 'script_saved_list', 'script_saved_load', 'script_saved_delete', 'build_queue', 'output_delete', 'collection_create', 'product_repair') %}aria-current="page"{% endif %}>
         {{ icon("boxes", 18) }}<span>Products</span>
       </a>
       <a href="{{ url_for('render_jobs.page') }}" {% if request.endpoint and request.endpoint.startswith('render_jobs.') %}aria-current="page"{% endif %}>
@@ -48,7 +50,7 @@
       <a class="nav-utility" href="{{ url_for('api_settings.page') }}" {% if request.endpoint == 'api_settings.page' %}aria-current="page"{% endif %}>
         {{ icon("sliders", 18) }}<span>API settings</span>
       </a>
-      <a class="nav-utility" href="{{ url_for('debugger.page') }}" target="_blank" rel="noopener" {% if request.endpoint and request.endpoint.startswith('debugger.') %}aria-current="page"{% endif %}>
+      <a class="nav-utility" href="{{ url_for('debugger.page') }}" {% if request.endpoint and request.endpoint.startswith('debugger.') %}aria-current="page"{% endif %}>
         {{ icon("list", 18) }}<span>Debug</span>
       </a>
     </nav>
@@ -65,6 +67,50 @@
     </script>
   </header>
 
+  <dialog class="shortcuts-dialog" data-shortcuts-dialog aria-labelledby="shortcuts-title">
+    <div class="row-between"><h2 id="shortcuts-title">Studio shortcuts</h2><button type="button" class="button ghost small" data-shortcuts-close>Close</button></div>
+    <dl class="shortcuts-list">
+      <dt>Play or pause preview</dt><dd><kbd class="kbd-key">Space</kbd></dd>
+      <dt>Move between scenes</dt><dd><kbd class="kbd-key">J</kbd> <kbd class="kbd-key">K</kbd></dd>
+      <dt>Move between scenes</dt><dd><kbd class="kbd-key">Alt</kbd> + <kbd class="kbd-key">&uarr;</kbd> / <kbd class="kbd-key">&darr;</kbd></dd>
+      <dt>Save edits</dt><dd><kbd class="kbd-key">Ctrl</kbd> + <kbd class="kbd-key">S</kbd></dd>
+      <dt>Build or confirm</dt><dd><kbd class="kbd-key">Ctrl</kbd> + <kbd class="kbd-key">Enter</kbd></dd>
+      <dt>Move between frames</dt><dd><kbd class="kbd-key">&larr;</kbd> / <kbd class="kbd-key">&rarr;</kbd></dd>
+    </dl>
+  </dialog>
+  <script>
+    (function () {
+      var pill = document.querySelector('[data-global-queue]');
+      var dialog = document.querySelector('[data-shortcuts-dialog]');
+      var previous = Object.create(null);
+      document.querySelector('[data-shortcuts-open]').addEventListener('click', function () { dialog.showModal(); });
+      document.querySelector('[data-shortcuts-close]').addEventListener('click', function () { dialog.close(); });
+      document.addEventListener('keydown', function (event) {
+        if (!dialog.open && event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) && !event.target.isContentEditable) { event.preventDefault(); dialog.showModal(); }
+      });
+      async function updateQueue() {
+        try {
+          var response = await fetch('/renders/status', {cache: 'no-store'});
+          if (!response.ok) throw new Error('status');
+          var data = await response.json(), jobs = data.jobs || [];
+          var running = jobs.filter(function (job) { return job.status === 'running'; }).length;
+          var queued = jobs.filter(function (job) { return job.status === 'queued'; }).length;
+          pill.hidden = running + queued === 0;
+          pill.dataset.active = String(running > 0);
+          pill.textContent = [running ? running + ' rendering' : '', queued ? queued + ' queued' : ''].filter(Boolean).join(' \u00b7 ');
+          jobs.forEach(function (job) {
+            var old = previous[job.id];
+            if (old === 'running' && ['completed', 'failed'].includes(job.status) && 'Notification' in window && Notification.permission === 'granted') {
+              new Notification(job.status === 'completed' ? 'Render finished' : 'Render failed', {body: job.name || 'Open the render queue for details'});
+            }
+            previous[job.id] = job.status;
+          });
+          window.setTimeout(updateQueue, running + queued ? 3000 : 15000);
+        } catch (_) { window.setTimeout(updateQueue, 15000); }
+      }
+      updateQueue();
+    })();
+  </script>
   <main id="main" class="{% block main_class %}{% endblock %}">
     {% block content %}{% endblock %}
   </main>

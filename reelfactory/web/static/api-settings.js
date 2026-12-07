@@ -67,6 +67,32 @@
     if (checkbox) document.getElementById(checkbox.dataset.removeKey).disabled = checkbox.checked;
     changed(event);
   });
+
+  root.addEventListener('click', async function (event) {
+    var button = event.target.closest('[data-test-provider]');
+    if (!button) return;
+    var panel = button.closest('[data-provider-panel]');
+    var result = panel.querySelector('[data-test-result]');
+    var state = panel.querySelector('[data-connection-state]');
+    button.disabled = true;
+    result.dataset.state = '';
+    result.textContent = 'Testing connection...';
+    try {
+      var response = await fetch('/settings/apis/test', {
+        method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content},
+        body: JSON.stringify({provider: button.dataset.testProvider})
+      });
+      var data = await response.json();
+      if (!response.ok || data.connected === false) throw new Error(data.error || data.detail || 'Connection test failed');
+      result.dataset.state = 'success';
+      result.textContent = 'Connected' + (data.elapsed_ms != null ? ' \u00b7 ' + data.elapsed_ms + 'ms' : '');
+      state.textContent = 'Connected \u00b7 Tested';
+    } catch (error) {
+      result.dataset.state = 'error';
+      result.textContent = error.message || 'Connection test failed';
+      state.textContent = 'Not connected \u00b7 Test failed';
+    } finally { button.disabled = false; }
+  });
   if (!window.fetch) return;
   window.addEventListener('beforeunload', function (event) {
     if (dirty.size || pending.size) { event.preventDefault(); event.returnValue = ''; }
