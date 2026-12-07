@@ -248,20 +248,28 @@
 
     if (editor) {
       var slugField = editor.querySelector('[name="slug"]');
-      var productKey = (slugField && slugField.value || location.pathname.split('/').filter(Boolean).pop() || 'new-product');
-      var draftKey = 'reel-factory:product-draft:' + productKey;
-      var draftBanner = document.createElement('div'); draftBanner.className = 'notice'; draftBanner.hidden = true; draftBanner.setAttribute('role', 'status');
-      draftBanner.innerHTML = '<div class="notice-body"><strong>Unsaved local draft found.</strong> <button type="button" class="button small" data-restore-product-draft>Restore draft</button> <button type="button" class="button small ghost" data-dismiss-product-draft>Dismiss</button></div>';
-      editor.insertBefore(draftBanner, editor.firstChild);
-      try { if (localStorage.getItem(draftKey)) draftBanner.hidden = false; } catch (_) {}
-      draftBanner.querySelector('[data-restore-product-draft]').addEventListener('click', function () {
-        try { var saved = JSON.parse(localStorage.getItem(draftKey) || '[]'); saved.forEach(function (entry) { var field = editor.querySelector('[name="' + CSS.escape(entry.name) + '"]'); if (!field || field.type === 'file') return; if (field.type === 'checkbox' || field.type === 'radio') field.checked = entry.checked; else field.value = entry.value; }); draftBanner.hidden = true; editor.dispatchEvent(new Event('input', {bubbles:true})); } catch (_) {}
-      });
-      draftBanner.querySelector('[data-dismiss-product-draft]').addEventListener('click', function () { draftBanner.hidden = true; try { localStorage.removeItem(draftKey); } catch (_) {} });
-      var draftTimer = 0;
-      function saveDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(function () { try { var data = Array.from(editor.querySelectorAll('input,select,textarea')).filter(function (field) { return field.name && field.type !== 'file' && field.name !== '_csrf_token'; }).map(function (field) { return {name:field.name,value:field.value,checked:field.checked}; }); localStorage.setItem(draftKey, JSON.stringify(data)); } catch (_) {} }, 350); }
-      editor.addEventListener('input', saveDraft); editor.addEventListener('change', saveDraft);
-      editor.addEventListener('submit', function () { try { localStorage.removeItem(draftKey); } catch (_) {} });
+      // The build page owns a separate script draft with a restore control in
+      // build-rail.js. Do not layer the product editor's banner or storage on it.
+      if (editor.id !== 'build-form') {
+        var productKey = (slugField && slugField.value || location.pathname.split('/').filter(Boolean).pop() || 'new-product');
+        var draftKey = 'reel-factory:product-draft:' + productKey;
+        var draftBanner = document.createElement('div'); draftBanner.className = 'notice'; draftBanner.hidden = true; draftBanner.setAttribute('role', 'status');
+        draftBanner.innerHTML = '<div class="notice-body"><strong>Unsaved local draft found.</strong> <button type="button" class="button small" data-restore-product-draft>Restore draft</button> <button type="button" class="button small ghost" data-dismiss-product-draft>Dismiss</button></div>';
+        editor.insertBefore(draftBanner, editor.firstChild);
+        try { if (localStorage.getItem(draftKey)) draftBanner.hidden = false; } catch (_) {}
+        draftBanner.querySelector('[data-restore-product-draft]').addEventListener('click', function () {
+          try { var saved = JSON.parse(localStorage.getItem(draftKey) || '[]'); saved.forEach(function (entry) { var field = editor.querySelector('[name="' + CSS.escape(entry.name) + '"]'); if (!field || field.type === 'file') return; if (field.type === 'checkbox' || field.type === 'radio') field.checked = entry.checked; else field.value = entry.value; }); draftBanner.hidden = true; editor.dispatchEvent(new Event('input', {bubbles:true})); } catch (_) {}
+        });
+        draftBanner.querySelector('[data-dismiss-product-draft]').addEventListener('click', function () { draftBanner.hidden = true; try { localStorage.removeItem(draftKey); } catch (_) {} });
+        var draftTimer = 0;
+        function saveDraft(event) {
+          if (!event.isTrusted) return;
+          clearTimeout(draftTimer);
+          draftTimer = setTimeout(function () { try { var data = Array.from(editor.querySelectorAll('input,select,textarea')).filter(function (field) { return field.name && field.type !== 'file' && field.name !== '_csrf_token'; }).map(function (field) { return {name:field.name,value:field.value,checked:field.checked}; }); localStorage.setItem(draftKey, JSON.stringify(data)); } catch (_) {} }, 350);
+        }
+        editor.addEventListener('input', saveDraft); editor.addEventListener('change', saveDraft);
+        editor.addEventListener('submit', function () { try { localStorage.removeItem(draftKey); } catch (_) {} });
+      }
       window.addEventListener('beforeunload', function (event) { if (editorDirty) { event.preventDefault(); event.returnValue = ''; } });
       var nameField = editor.querySelector('[name="name_en"]');
       if (slugField && nameField && slugField.value === '') nameField.addEventListener('input', function () { if (slugField.dataset.userEdited !== 'true') slugField.value = nameField.value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''); });

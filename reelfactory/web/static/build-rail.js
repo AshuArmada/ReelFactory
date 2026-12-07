@@ -135,7 +135,7 @@
   try { var saved=JSON.parse(localStorage.getItem(draftKey)||'null'); if(saved && saved.savedAt>initial-86400000) banner.hidden=false; } catch(_){}
   banner.querySelector('[data-restore-build-draft]').addEventListener('click',function(){try{var saved=JSON.parse(localStorage.getItem(draftKey)||'{}');var fields=Array.from(form.querySelectorAll('input,select,textarea'));(saved.fields||[]).forEach(function(item){var field=fields[item.index];if(!field||field.name!==item.name)field=fields.find(function(candidate){return candidate.name===item.name;});if(!field||field.type==='file')return;if(field.type==='checkbox'||field.type==='radio')field.checked=item.checked;else field.value=item.value;});dirty=true;banner.hidden=true;schedule();form.dispatchEvent(new Event('change',{bubbles:true}));}catch(_){}});
   banner.querySelector('[data-dismiss-build-draft]').addEventListener('click',function(){banner.hidden=true;try{localStorage.removeItem(draftKey);}catch(_){}});
-  form.addEventListener('input',function(){dirty=true;saveDraft();}); form.addEventListener('change',function(){dirty=true;saveDraft();});
+  form.addEventListener('input',function(event){if(!event.isTrusted)return;dirty=true;saveDraft();}); form.addEventListener('change',function(event){if(!event.isTrusted)return;dirty=true;saveDraft();});
   form.addEventListener('submit',function(){dirty=false;try{localStorage.removeItem(draftKey);}catch(_){}});
   window.addEventListener('beforeunload',function(event){if(dirty){event.preventDefault();event.returnValue='';}});
 
