@@ -713,8 +713,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .photo-tile .tile-move { display: flex; gap: 2px; margin-left: auto; }
 .photo-tile .tile-move .button { padding: 0 var(--space-2); min-height: 32px; }
 .photo-tile:has(input:checked) { border-color: var(--danger); background: var(--danger-wash); }
-.photo-tile:has(input:checked) img { opacity: 0.45; }
-.photo-tile img {
+.photo-tile:has(input:checked) img,
+.photo-tile:has(input:checked) video { opacity: 0.45; }
+.photo-tile img,
+.photo-tile video {
   width: 100%; aspect-ratio: 1 / 1;
   object-fit: cover; display: block;
   background: var(--surface-2);

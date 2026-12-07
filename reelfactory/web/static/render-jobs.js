@@ -70,7 +70,11 @@
     var button = event.target.closest('[data-reveal-output]');
     if (!button) return;
     button.disabled = true;
-    try { var result = await api('/outputs/reveal', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify({path: button.dataset.revealOutput})}); button.textContent = result.revealed === false ? 'Could not reveal' : 'Revealed'; }
+    try {
+      var output = button.dataset.revealOutput.split('/');
+      var result = await api('/outputs/reveal', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify({slug: output.shift(), filename: output.join('/')})});
+      button.textContent = result.ok ? 'Revealed' : (result.error || 'Could not reveal');
+    }
     catch (error) { button.textContent = error.message; }
     finally { button.disabled = false; }
   });

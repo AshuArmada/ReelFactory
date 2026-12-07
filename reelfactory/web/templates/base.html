@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#f7f4ee">
   <meta name="csrf-token" content="{{ request_token() }}">
   <title>{% block title %}Reel Factory{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {# Marks the document as scriptable before the first paint, so a wizard can
      collapse to its first step immediately instead of flashing every step

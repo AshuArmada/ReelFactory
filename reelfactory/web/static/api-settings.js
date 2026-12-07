@@ -73,7 +73,7 @@
     if (!button) return;
     var panel = button.closest('[data-provider-panel]');
     var result = panel.querySelector('[data-test-result]');
-    var state = panel.querySelector('[data-connection-state]');
+    var state = panel.querySelector('.api-connection-state');
     button.disabled = true;
     result.dataset.state = '';
     result.textContent = 'Testing connection...';
@@ -83,9 +83,9 @@
         body: JSON.stringify({provider: button.dataset.testProvider})
       });
       var data = await response.json();
-      if (!response.ok || data.connected === false) throw new Error(data.error || data.detail || 'Connection test failed');
+      if (!response.ok || data.ok === false) throw new Error(data.message || data.error || data.detail || 'Connection test failed');
       result.dataset.state = 'success';
-      result.textContent = 'Connected' + (data.elapsed_ms != null ? ' \u00b7 ' + data.elapsed_ms + 'ms' : '');
+      result.textContent = 'Connected' + (data.latency_ms != null ? ' \u00b7 ' + data.latency_ms + 'ms' : '');
       state.textContent = 'Connected \u00b7 Tested';
     } catch (error) {
       result.dataset.state = 'error';
