@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+  <title id="title">Reel Factory architecture in six steps</title>
+  <desc id="desc">A numbered top-to-bottom flow from collecting brand and product information through photo context, script writing and editing, optional video frame editing, and final rendering.</desc>
+  <defs>
+    <marker id="down" markerWidth="9" markerHeight="9" refX="4.5" refY="7" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L9,0 L4.5,8 z" fill="#64748b"/></marker>
+    <style>
+      text{font-family:Arial,Helvetica,sans-serif;fill:#172033}
+      .title{font-size:25px;font-weight:700}.subtitle{font-size:14px;fill:#475569}
+      .step-title{font-size:16px;font-weight:700}.body{font-size:14px}.note{font-size:13px;fill:#475569}
+      .file{font-family:Consolas,monospace;font-size:13px;fill:#334155}
+    </style>
+  </defs>
+  <rect width="1200" height="800" fill="#f8fafc"/>
+  <text x="32" y="39" class="title">Reel Factory · app architecture</text>
+  <text x="32" y="64" class="subtitle">Follow the numbered steps to see where data is collected, used, edited and rendered.</text>
+
+  <text x="102" y="91" class="note">STEP</text>
+  <text x="250" y="91" class="note">WHAT HAPPENS</text>
+  <text x="858" y="91" class="note">DATA / WHERE IT IS USED</text>
+
+  <!-- Flow connectors sit in the left gutter, outside every step card. -->
+  <path d="M54 174 V188 M54 275 V289 M54 392 V406 M54 505 V519 M54 618 V632" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#down)"/>
+
+  <g>
+    <rect x="78" y="101" width="1092" height="73" rx="12" fill="#fff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <circle cx="54" cy="137" r="18" fill="#2563eb"/><text x="49" y="142" font-size="14" font-weight="700" fill="#fff">1</text>
+    <text x="102" y="129" class="step-title">Collect brand, product and media</text>
+    <text x="102" y="152" class="body">Enter business facts, product details, and upload or order photos and clips.</text>
+    <text x="858" y="129" class="file">brand.yaml · product.yaml</text>
+    <text x="858" y="152" class="file">products/&lt;slug&gt;/photos/</text>
+  </g>
+
+  <g>
+    <rect x="78" y="202" width="1092" height="73" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <circle cx="54" cy="238" r="18" fill="#2563eb"/><text x="49" y="243" font-size="14" font-weight="700" fill="#fff">2</text>
+    <text x="102" y="230" class="step-title">Analyze photos (optional, explicit action)</text>
+    <text x="102" y="253" class="body">Gemini describes each image and creates a combined visual summary.</text>
+    <text x="858" y="230" class="file">photo_analysis.analyze()</text>
+    <text x="858" y="253" class="file">photo_analysis.yaml · editable summary</text>
+  </g>
+
+  <g>
+    <rect x="78" y="303" width="1092" height="89" rx="12" fill="#fff" stroke="#93c5fd" stroke-width="1.5"/>
+    <circle cx="54" cy="347" r="18" fill="#2563eb"/><text x="49" y="352" font-size="14" font-weight="700" fill="#fff">3</text>
+    <text x="102" y="330" class="step-title">Write the script</text>
+    <text x="102" y="353" class="body">Product + brand facts, fresh photo context, collection notes, and optional research angle</text>
+    <text x="102" y="375" class="body">are assembled for the selected template, Gemini, local or hosted writer.</text>
+    <text x="858" y="330" class="file">_build_segments() → build_prompt()</text>
+    <text x="858" y="353" class="file">photo_analysis.prompt_block()</text>
+    <text x="858" y="375" class="note">Photo notes guide visuals, not verified product claims</text>
+  </g>
+
+  <g>
+    <rect x="78" y="420" width="1092" height="85" rx="12" fill="#fff" stroke="#60a5fa" stroke-width="1.5"/>
+    <circle cx="54" cy="462" r="18" fill="#2563eb"/><text x="49" y="467" font-size="14" font-weight="700" fill="#fff">4</text>
+    <text x="102" y="447" class="step-title">Review and edit scenes</text>
+    <text x="102" y="470" class="body">Edit spoken lines and overlays; choose a photo for each scene; compare or save drafts.</text>
+    <text x="102" y="491" class="note">Preview uses the current script and scene-photo choices.</text>
+    <text x="858" y="447" class="file">/products/&lt;slug&gt;/build · /preview</text>
+    <text x="858" y="470" class="file">saved_scripts.yaml (saved drafts)</text>
+    <text x="858" y="491" class="note">Photo choices travel with the reviewed script</text>
+  </g>
+
+  <g>
+    <rect x="78" y="533" width="1092" height="85" rx="12" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+    <circle cx="54" cy="575" r="18" fill="#ea580c"/><text x="49" y="580" font-size="14" font-weight="700" fill="#fff">5</text>
+    <text x="102" y="560" class="step-title">Edit video frames (optional)</text>
+    <text x="102" y="583" class="body">Inspect a clip, replace selected frames, then choose the new clip as scene media.</text>
+    <text x="102" y="604" class="note">Still photos can be reordered or assigned in Step 4.</text>
+    <text x="858" y="560" class="file">frame_editor.inspect() · save()</text>
+    <text x="858" y="583" class="file">frames.replace_frames()</text>
+    <text x="858" y="604" class="note">New clip in photos/frames-*.mp4</text>
+  </g>
+
+  <g>
+    <rect x="78" y="646" width="1092" height="100" rx="12" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+    <circle cx="54" cy="696" r="18" fill="#16a34a"/><text x="49" y="701" font-size="14" font-weight="700" fill="#fff">6</text>
+    <text x="102" y="674" class="step-title">Build, narrate and render</text>
+    <text x="102" y="697" class="body">The reviewed script and selected media become voice, timing, subtitles, and video.</text>
+    <text x="102" y="720" class="body">The Growth page can then use an exported video for a post draft or schedule.</text>
+    <text x="858" y="674" class="file">cli.build_one() → voice.synthesize()</text>
+    <text x="858" y="697" class="file">voice.concat() → render.render()</text>
+    <text x="858" y="720" class="note">out/&lt;slug&gt;/*.mp4 + *_caption.txt</text>
+  </g>
+</svg>

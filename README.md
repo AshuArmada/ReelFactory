@@ -569,6 +569,8 @@ on-screen text, line roles, and the photo or clip assigned to each line; the
 result uses those exact edits. Use **See versions to compare** to choose one or
 more script variants, then build the selected versions separately.
 
+![Reel Factory workflow: upload media, prepare scenes, preview, render, then edit and rebuild a finished reel](docs/reel-workflow.svg)
+
 After writing or editing a script, use **Save to this product** to store a named
 copy for later. Saved scripts live in that product's `saved_scripts.yaml` and
 retain the language, writer, narration, overlays, roles, and photo selected for

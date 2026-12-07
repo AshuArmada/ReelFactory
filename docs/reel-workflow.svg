@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1340 520" role="img" aria-labelledby="title description">
+  <title id="title">How Reel Factory works</title>
+  <desc id="description">Upload product photos, prepare scenes and a script, preview and adjust the reel, render the finished video, then edit and rebuild it later if needed.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M1 1 9 5 1 9" fill="none" stroke="#64748b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; }
+      .title { fill: #172033; font-size: 30px; font-weight: 700; }
+      .subtitle { fill: #64748b; font-size: 15px; }
+      .step { fill: #172033; font-size: 17px; font-weight: 700; }
+      .copy { fill: #526174; font-size: 14px; }
+      .number { fill: #fff; font-size: 14px; font-weight: 700; text-anchor: middle; }
+      .card { fill: #fff; stroke: #dce3ed; stroke-width: 1.5; }
+      .icon-stroke { fill: none; stroke: #4f46e5; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+      .icon-fill { fill: #eef2ff; stroke: #4f46e5; stroke-width: 2; stroke-linejoin: round; }
+    </style>
+  </defs>
+
+  <rect width="1340" height="520" rx="22" fill="#f7f9fc"/>
+  <text class="title" x="48" y="58">From product photos to a finished reel</text>
+  <text class="subtitle" x="48" y="85">A simple local workflow — and you can come back to edit a finished video later.</text>
+
+  <g fill="none" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M278 248h22"/>
+    <path d="M540 248h22"/>
+    <path d="M802 248h22"/>
+    <path d="M1064 248h22"/>
+  </g>
+
+  <g>
+    <rect class="card" x="36" y="126" width="242" height="244" rx="16"/>
+    <circle cx="64" cy="155" r="16" fill="#4f46e5"/>
+    <text class="number" x="64" y="160">1</text>
+    <rect class="icon-fill" x="125" y="153" width="64" height="48" rx="7"/>
+    <circle cx="143" cy="168" r="4" fill="#4f46e5"/>
+    <path class="icon-stroke" d="m132 193 16-16 12 11 9-8 13 13"/>
+    <text class="step" x="58" y="235">Upload your media</text>
+    <text class="copy" x="58" y="264">
+      <tspan x="58">Create a product, add photos</tspan>
+      <tspan x="58" dy="21">or clips, and put them in order.</tspan>
+    </text>
+  </g>
+
+  <g>
+    <rect class="card" x="298" y="126" width="242" height="244" rx="16"/>
+    <circle cx="326" cy="155" r="16" fill="#4f46e5"/>
+    <text class="number" x="326" y="160">2</text>
+    <rect class="icon-stroke" x="390" y="151" width="54" height="56" rx="6"/>
+    <path class="icon-stroke" d="M402 166h30M402 178h30M402 190h21"/>
+    <text class="step" x="320" y="235">Build your draft</text>
+    <text class="copy" x="320" y="264">
+      <tspan x="320">Write the script, assign media</tspan>
+      <tspan x="320" dy="21">to scenes, and set narration</tspan>
+      <tspan x="320" dy="21">and on-screen text.</tspan>
+    </text>
+  </g>
+
+  <g>
+    <rect class="card" x="560" y="126" width="242" height="244" rx="16"/>
+    <circle cx="588" cy="155" r="16" fill="#4f46e5"/>
+    <text class="number" x="588" y="160">3</text>
+    <rect class="icon-fill" x="652" y="151" width="58" height="48" rx="7"/>
+    <path d="m676 163 16 12-16 12z" fill="#4f46e5"/>
+    <text class="step" x="582" y="235">Preview and adjust</text>
+    <text class="copy" x="582" y="264">
+      <tspan x="582">Watch the preview. Change a</tspan>
+      <tspan x="582" dy="21">scene's media, narration, or</tspan>
+      <tspan x="582" dy="21">caption, then refresh it.</tspan>
+    </text>
+  </g>
+
+  <g>
+    <rect class="card" x="822" y="126" width="242" height="244" rx="16"/>
+    <circle cx="850" cy="155" r="16" fill="#4f46e5"/>
+    <text class="number" x="850" y="160">4</text>
+    <rect class="icon-stroke" x="914" y="151" width="50" height="56" rx="6"/>
+    <path class="icon-stroke" d="M926 165h26M926 177h26M926 189h17"/>
+    <path class="icon-stroke" d="M976 168v23m-8-8 8 8 8-8"/>
+    <text class="step" x="844" y="235">Render your reel</text>
+    <text class="copy" x="844" y="264">
+      <tspan x="844">Choose the output settings</tspan>
+      <tspan x="844" dy="21">and build. Reel Factory saves</tspan>
+      <tspan x="844" dy="21">the video and caption.</tspan>
+    </text>
+  </g>
+
+  <g>
+    <rect class="card" x="1084" y="126" width="220" height="244" rx="16"/>
+    <circle cx="1112" cy="155" r="16" fill="#4f46e5"/>
+    <text class="number" x="1112" y="160">5</text>
+    <rect class="icon-fill" x="1160" y="151" width="48" height="56" rx="6"/>
+    <path class="icon-stroke" d="M1172 166h24M1172 177h18M1172 188h12"/>
+    <path class="icon-stroke" d="m1217 163 12 12-12 12m12-12h-20"/>
+    <text class="step" x="1106" y="235">Edit it later</text>
+    <text class="copy" x="1106" y="264">
+      <tspan x="1106">Open a finished video and</tspan>
+      <tspan x="1106" dy="21">choose “Edit scenes and</tspan>
+      <tspan x="1106" dy="21">rebuild” when available.</tspan>
+    </text>
+  </g>
+
+  <path d="M1194 370v54H944v-48" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+  <rect x="675" y="407" width="250" height="34" rx="17" fill="#eef2ff"/>
+  <text x="800" y="429" fill="#4338ca" font-size="14" font-weight="700" text-anchor="middle">Update scenes, then render again</text>
+</svg>
