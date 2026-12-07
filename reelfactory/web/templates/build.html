@@ -478,6 +478,8 @@
                  href="{{ url_for('output_file', slug=slug, filename=name) }}">
                 {{ icon("download", 15) }} Save
               </a>
+              <button type="button" class="button small" data-reveal-output="{{ name }}">Reveal in Explorer</button>
+              <button type="button" class="button small" data-copy-path="out/{{ slug }}/{{ name }}">Copy path</button>
             </figcaption>
           </figure>
         {% endfor %}
@@ -525,6 +527,8 @@
       data-free-nav novalidate
       data-photo-url="{{ url_for('product_photo', slug=slug, filename='__NAME__') }}"
       data-scene-upload-url="{{ url_for('scene_media_upload', slug=slug) }}"
+      data-product-slug="{{ slug }}"
+      data-hook-url="/products/{{ slug }}/script/hooks"
       data-ai-video-url="{{ url_for('ai_video.jobs', slug=slug) }}"
       data-ai-video-refresh-url="{{ url_for('ai_video.refresh', slug=slug, id='__JOB__') }}"
       data-ai-gemini-import-url="{{ url_for('ai_video.gemini_import', slug=slug) }}"
@@ -646,6 +650,12 @@
         </details>
       {% endif %}
     </div>
+
+    <div class="row" style="margin: 12px 0;">
+      <button type="button" class="button small" data-generate-hooks>Generate 3 hooks</button>
+      <span class="hint" data-hook-status role="status" aria-live="polite"></span>
+    </div>
+    <div class="hook-variants-panel" data-hook-panel hidden></div>
 
     {% if versions %}
       <input type="hidden" name="steer" value="{{ steer|default('', true) }}">
@@ -910,7 +920,14 @@
           <strong>Preview</strong>
           <span class="chip">Scene <span data-rail-scene>1</span> of <span data-rail-total>{{ rail.segments|length }}</span></span>
         </div>
-        <div class="rail-phone">
+        <div class="stage-controls">
+          <div class="stage-aspect-toggle" role="group" aria-label="Preview framing">
+            {% for a in ['9:16', '4:5', '1:1', '16:9'] %}<button type="button" class="button small" data-aspect="{{ a }}" aria-pressed="{{ 'true' if a == '9:16' else 'false' }}">{{ a }}</button>{% endfor %}
+          </div>
+          <button type="button" class="button small" data-safe-zones aria-pressed="false">Safe zones</button>
+        </div>
+        <div class="rail-stage" data-rail-stage data-aspect="9:16">
+          <div class="rail-phone">
           <div data-rail-media>
             {% if shown %}
               {% if shown|is_clip %}
@@ -921,13 +938,23 @@
             {% endif %}
           </div>
           <div class="rail-overlay" data-rail-overlay>{{ first.overlay }}</div>
+          <div class="safe-zone-overlay" data-safe-zone-overlay hidden aria-hidden="true"><span class="safe-zone-actions">Reels / Shorts actions</span><span class="safe-zone-caption">Caption safe area</span></div>
+          </div>
+        </div>
+        <p class="hint tabular" data-scene-timings></p>
+        <div class="row">
+          <button type="button" class="button small" data-stage-play aria-pressed="false">Play</button>
+          <input type="range" min="0" max="0" value="0" step="1" data-stage-scrubber aria-label="Scene scrubber">
+          <span class="hint tabular" data-stage-duration>0:00</span>
         </div>
         <nav class="rail-strip" data-rail-strip aria-label="Jump to a scene"></nav>
       </section>
     {% else %}
-      <section class="card rail-preview rail-empty">
-        <div class="rail-phone">{{ icon("film", 26) }}</div>
-        <p class="hint rail-note">Your scenes appear here once the script is written.</p>
+      <section class="card rail-preview rail-empty" data-rail-preview>
+        <div class="stage-controls"><div class="stage-aspect-toggle" role="group" aria-label="Preview framing">{% for a in ['9:16', '4:5', '1:1', '16:9'] %}<button type="button" class="button small" data-aspect="{{ a }}" aria-pressed="{{ 'true' if a == '9:16' else 'false' }}">{{ a }}</button>{% endfor %}</div><button type="button" class="button small" data-safe-zones aria-pressed="false">Safe zones</button></div>
+        <div class="rail-stage" data-rail-stage data-aspect="9:16"><div class="rail-phone"><div data-rail-media>{{ icon("film", 26) }}</div><div class="rail-overlay" data-rail-overlay></div><div class="safe-zone-overlay" data-safe-zone-overlay hidden aria-hidden="true"><span class="safe-zone-actions">Reels / Shorts actions</span><span class="safe-zone-caption">Caption safe area</span></div></div></div>
+        <p class="hint rail-note" data-scene-timings>Your scenes appear here once the script is written.</p>
+        <div class="row"><button type="button" class="button small" data-stage-play aria-pressed="false">Play</button><input type="range" min="0" max="0" value="0" step="1" data-stage-scrubber aria-label="Scene scrubber"><span class="hint tabular" data-stage-duration>0:00</span></div><nav class="rail-strip" data-rail-strip aria-label="Jump to a scene"></nav>
       </section>
     {% endif %}
 
@@ -1033,6 +1060,8 @@
             <div class="output-actions">
               <a class="button small" href="{{ url_for('output_file', slug=slug, filename=name) }}" download
                  aria-label="Download {{ name }}">{{ icon("download", 15) }} Save</a>
+              <button type="button" class="button small" data-reveal-output="{{ name }}">Reveal in Explorer</button>
+              <button type="button" class="button small" data-copy-path="out/{{ slug }}/{{ name }}">Copy path</button>
               <label class="output-select">
                 <input type="checkbox" name="delete_file" value="{{ name }}" class="output-check"
                        aria-label="Select {{ name }} for deletion"> Select
@@ -1052,6 +1081,8 @@
             </div>
             <a class="button small" href="{{ url_for('output_file', slug=slug, filename=name) }}" download
                aria-label="Download {{ name }}">{{ icon("download", 15) }} Save</a>
+            <button type="button" class="button small" data-reveal-output="{{ name }}">Reveal in Explorer</button>
+            <button type="button" class="button small" data-copy-path="out/{{ slug }}/{{ name }}">Copy path</button>
             <label class="output-select">
               <input type="checkbox" name="delete_file" value="{{ name }}" class="output-check"
                      aria-label="Select {{ name }} for deletion"> Select
