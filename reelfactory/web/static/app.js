@@ -77,6 +77,7 @@
       for (var i = 0; i < fields.length; i++) {
         if (!fields[i].checkValidity()) {
           if (index !== current) go(index, true);
+          for (var parent = fields[i].parentElement; parent; parent = parent.parentElement) { if (parent.tagName === "DETAILS") parent.open = true; }
           fields[i].reportValidity();
           return false;
         }
@@ -142,6 +143,7 @@
 
     // A field flagged invalid on submit may be sitting on a hidden panel.
     root.addEventListener("invalid", function (ev) {
+      for (var parent = ev.target.parentElement; parent; parent = parent.parentElement) { if (parent.tagName === "DETAILS") parent.open = true; }
       var panel = ev.target.closest(".tab-panel");
       if (panel) select(panels.indexOf(panel));
     }, true);
@@ -245,6 +247,28 @@
     var editorDirty = false;
 
     if (editor) {
+      var slugField = editor.querySelector('[name="slug"]');
+      var productKey = (slugField && slugField.value || location.pathname.split('/').filter(Boolean).pop() || 'new-product');
+      var draftKey = 'reel-factory:product-draft:' + productKey;
+      var draftBanner = document.createElement('div'); draftBanner.className = 'notice'; draftBanner.hidden = true; draftBanner.setAttribute('role', 'status');
+      draftBanner.innerHTML = '<div class="notice-body"><strong>Unsaved local draft found.</strong> <button type="button" class="button small" data-restore-product-draft>Restore draft</button> <button type="button" class="button small ghost" data-dismiss-product-draft>Dismiss</button></div>';
+      editor.insertBefore(draftBanner, editor.firstChild);
+      try { if (localStorage.getItem(draftKey)) draftBanner.hidden = false; } catch (_) {}
+      draftBanner.querySelector('[data-restore-product-draft]').addEventListener('click', function () {
+        try { var saved = JSON.parse(localStorage.getItem(draftKey) || '[]'); saved.forEach(function (entry) { var field = editor.querySelector('[name="' + CSS.escape(entry.name) + '"]'); if (!field || field.type === 'file') return; if (field.type === 'checkbox' || field.type === 'radio') field.checked = entry.checked; else field.value = entry.value; }); draftBanner.hidden = true; editor.dispatchEvent(new Event('input', {bubbles:true})); } catch (_) {}
+      });
+      draftBanner.querySelector('[data-dismiss-product-draft]').addEventListener('click', function () { draftBanner.hidden = true; try { localStorage.removeItem(draftKey); } catch (_) {} });
+      var draftTimer = 0;
+      function saveDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(function () { try { var data = Array.from(editor.querySelectorAll('input,select,textarea')).filter(function (field) { return field.name && field.type !== 'file' && field.name !== '_csrf_token'; }).map(function (field) { return {name:field.name,value:field.value,checked:field.checked}; }); localStorage.setItem(draftKey, JSON.stringify(data)); } catch (_) {} }, 350); }
+      editor.addEventListener('input', saveDraft); editor.addEventListener('change', saveDraft);
+      editor.addEventListener('submit', function () { try { localStorage.removeItem(draftKey); } catch (_) {} });
+      window.addEventListener('beforeunload', function (event) { if (editorDirty) { event.preventDefault(); event.returnValue = ''; } });
+      var nameField = editor.querySelector('[name="name_en"]');
+      if (slugField && nameField && slugField.value === '') nameField.addEventListener('input', function () { if (slugField.dataset.userEdited !== 'true') slugField.value = nameField.value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''); });
+      if (slugField) slugField.addEventListener('input', function () { slugField.dataset.userEdited = 'true'; });
+      var photoGrid = editor.querySelector('#photo-grid'), photoInput = editor.querySelector('input[type="file"][name="photos"]');
+      if (photoGrid && photoInput) { photoGrid.addEventListener('dragover', function (event) { if (event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files')) { event.preventDefault(); photoGrid.classList.add('dropzone-active'); } }); photoGrid.addEventListener('dragleave', function () { photoGrid.classList.remove('dropzone-active'); }); photoGrid.addEventListener('drop', function (event) { if (!event.dataTransfer || !event.dataTransfer.files.length) return; event.preventDefault(); photoGrid.classList.remove('dropzone-active'); photoInput.files = event.dataTransfer.files; photoInput.dispatchEvent(new Event('change', {bubbles:true})); }); }
+
       function markDirty(ev) {
         // The editable Gemini summary sits visually inside the wizard but is
         // explicitly owned by another form. It must not count as an unsaved

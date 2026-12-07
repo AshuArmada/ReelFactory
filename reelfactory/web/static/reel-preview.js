@@ -39,6 +39,7 @@
       }
       clear.disabled = true;
       form.querySelectorAll('[data-reel-video]').forEach(function (clip) { clip.pause(); });
+      video.pause(); video.removeAttribute('src'); video.load();
       try {
         var response = await fetch(form.dataset.previewClearUrl, {
           method: 'POST', headers: { 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content }

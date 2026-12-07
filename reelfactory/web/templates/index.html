@@ -111,6 +111,7 @@
         </div>
         <div class="collection-actions">
           <label id="collection-select-all-label" hidden><input type="checkbox" id="collection-select-all"> Select all</label>
+          <button type="button" class="button" id="batch-queue-selected">Batch queue selected</button>
           <button type="submit" class="button primary">Choose photos {{ icon("arrow-right", 16) }}</button>
         </div>
       </form>
@@ -139,7 +140,7 @@
               <div class="name-hi">{{ p.name_hi }}</div>
               <div class="facts">
                 {% if p.photos %}
-                  <span class="chip">{{ icon("image", 13) }} {{ p.photos|length }} photo{{ 's' if p.photos|length != 1 }}</span>
+                  <span class="chip">{{ icon("image", 13) }} {{ '%02d'|format(p.photos|length) }} shots</span>
                 {% else %}
                   {# A reel needs at least one picture, so say so here rather than
                      letting the build fail two screens later. #}
@@ -147,7 +148,7 @@
                     {{ icon("alert", 13) }} needs a photo
                   </span>
                 {% endif %}
-                <span class="chip">{{ icon("list", 13) }} {{ p.usp_en|length }} USP{{ 's' if p.usp_en|length != 1 }}</span>
+                <span class="chip">{{ icon("list", 13) }} {{ p.usp_en|length }} USP</span>
                 {% if p.price %}<span class="chip accent">{{ p.price }}</span>{% endif %}
               </div>
             </div>
@@ -172,4 +173,7 @@
 
 </div>
 
+<script>
+(function(){var button=document.getElementById('batch-queue-selected'),form=document.getElementById('collection-form');if(!button||!form)return;button.addEventListener('click',async function(){var slugs=Array.from(form.querySelectorAll('input[name="products"]:checked')).map(function(input){return input.value;});var status=document.getElementById('collection-count');if(!slugs.length){status.textContent='Select products to queue first.';return;}button.disabled=true;status.textContent='Adding '+slugs.length+' products to the render queue?';try{var token=document.querySelector('meta[name="csrf-token"]');var body={slugs:slugs,langs:['en'],template:''};var response=await fetch('/products/batch-queue',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':token?token.content:''},body:JSON.stringify(body)});var data=await response.json();if(!response.ok)throw new Error(data.error||'Could not queue selected products.');status.textContent=(data.message||('Queued '+slugs.length+' products.'))+' ';var link=document.createElement('a');link.href='/renders';link.textContent='View renders';status.appendChild(link);}catch(error){status.textContent=error.message;}finally{button.disabled=false;}});})();
+</script>
 {% endblock %}

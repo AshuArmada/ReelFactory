@@ -17,6 +17,7 @@
   var member = dialog.querySelector('[data-scene-member]');
   var members = member ? JSON.parse(document.getElementById('collection-media').textContent) : {};
   var activeRow = null, selected = '', opener = null, uploading = false;
+  var busyScene = function () { var ai = dialog.querySelector('[data-ai-tools]'); return uploading || !!(ai && (ai.dataset.submitting === 'true' || ai.dataset.importing === 'true')); };
   var newScene = false, applied = false;
   var photoUrl = form.getAttribute('data-photo-url');
 
@@ -24,10 +25,11 @@
 
   function sceneContext(opening) {
     if (!activeRow || !dialog.open) return;
-    var names = Array.from(activeRow.querySelector('.seg-photo-select').options).map(function (option) { return option.value; });
+    var select = activeRow.querySelector('.seg-photo-select');
+    var names = select ? Array.from(select.options).map(function (option) { return option.value; }) : [];
     if (member) names = names.filter(function (name) { return member.value && members[member.value].media.indexOf(name) >= 0; });
     form.dispatchEvent(new CustomEvent('scene:context', { detail: {
-      row: activeRow, names: names, selected: selected, original: activeRow.querySelector('.seg-photo-select').value,
+      row: activeRow, names: names, selected: selected, original: select ? select.value : '',
       opening: !!opening, collection: !!member, memberSlug: member ? member.value : ''
     } }));
   }
@@ -47,7 +49,7 @@
   form.addEventListener('scene:media-select', function (event) {
     if (!activeRow || !dialog.open || uploading) return;
     var name = event.detail.name;
-    if (!Array.from(activeRow.querySelector('.seg-photo-select').options).some(function (option) { return option.value === name; })) return;
+    if (!Array.from((activeRow.querySelector('.seg-photo-select') || {options: []}).options).some(function (option) { return option.value === name; })) return;
     if (member) {
       var owner = Object.keys(members).find(function (key) { return members[key].media.indexOf(name) >= 0; });
       if (!owner) return;
@@ -128,7 +130,9 @@
 
   function fillGallery() {
     gallery.replaceChildren();
-    Array.from(activeRow.querySelector('.seg-photo-select').options).forEach(function (option, index) {
+    var sourceSelect = activeRow.querySelector('.seg-photo-select');
+    if (!sourceSelect) { var empty = document.createElement('p'); empty.className = 'hint'; empty.textContent = 'No product photos yet. Upload media, generate an AI clip, or find stock photos to add a scene.'; gallery.appendChild(empty); return; }
+    Array.from(sourceSelect.options).forEach(function (option, index) {
       if (member && (!member.value || members[member.value].media.indexOf(option.value) < 0)) return;
       if ((filter.value === 'video' && !isVideo(option.value)) || (filter.value === 'image' && isVideo(option.value))) return;
       var tile = document.createElement('button');
@@ -233,9 +237,9 @@
     button.addEventListener('click', function () { form.querySelectorAll('.step-btn')[1].click(); });
   });
   dialog.querySelectorAll('[data-scene-cancel]').forEach(function (button) {
-    button.addEventListener('click', function () { if (!uploading) dialog.close(); });
+    button.addEventListener('click', function () { if (!busyScene()) dialog.close(); });
   });
-  dialog.addEventListener('cancel', function (event) { if (uploading) event.preventDefault(); });
+  dialog.addEventListener('cancel', function (event) { if (busyScene()) event.preventDefault(); });
   dialog.addEventListener('close', function () {
     form.dispatchEvent(new Event('scene:closed'));
     preview.replaceChildren(); // Stop any clip being played.
@@ -255,6 +259,7 @@
     }
     applied = true;
     var pick = activeRow.querySelector('.seg-photo-select');
+    if (!pick) return;
     pick.value = selected;
     activeRow.querySelector('textarea').value = dialog.querySelector('[data-scene-narration]').value;
     activeRow.querySelector('[name*="seg_overlay_"]').value = dialog.querySelector('[data-scene-caption]').value;
@@ -275,7 +280,7 @@
     try {
       var data = new FormData();
       data.append('media', file);
-      data.append('source_photo', activeRow.querySelector('.seg-photo-select').value);
+      data.append('source_photo', (activeRow.querySelector('.seg-photo-select') || {value: ''}).value);
       if (member) data.append('member_slug', member.value);
       var response = await fetch(form.getAttribute('data-scene-upload-url'), {
         method: 'POST', body: data,
