@@ -18,7 +18,7 @@
           var card = document.querySelector('[data-job="' + job.id + '"]');
           if (!card) { unknown = true; return; }
           ['status', 'phase', 'completed', 'attempt', 'elapsed_seconds', 'error'].forEach(function (key) {
-            card.querySelector('[data-field="' + key + '"]').textContent = job[key];
+            card.querySelector('[data-field="' + key + '"]').textContent = key === 'status' ? job[key].replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : job[key];
           });
           card.querySelector('[data-action="cancel"]').hidden = job.status !== 'queued';
           card.querySelector('[data-action="stop"]').hidden = job.status !== 'running' || !!job.cancel_requested;
@@ -35,6 +35,8 @@
             link.href = '/out/' + output.split('/').map(encodeURIComponent).join('/');
             link.textContent = output.substring(output.indexOf('/') + 1);
             li.appendChild(link);
+            var reveal = document.createElement('button');
+            reveal.type = 'button'; reveal.className = 'button small'; reveal.dataset.revealOutput = output; reveal.textContent = 'Reveal in Explorer'; li.appendChild(reveal);
             if (output.endsWith('.mp4')) {
               li.appendChild(document.createTextNode(' · '));
               var schedule = document.createElement('a');
@@ -55,6 +57,27 @@
     setTimeout(refresh, 1500);
   }
 
+  if (jobs) jobs.addEventListener('submit', async function (event) {
+    var form = event.target.closest('form[data-action="delete"]');
+    if (!form) return;
+    event.preventDefault();
+    var button = form.querySelector('button');
+    button.disabled = true;
+    try { await api(form.action, {method: 'POST', body: new FormData(form)}); form.closest('[data-job]').remove(); if (status) status.textContent = 'Job deleted from the queue.'; }
+    catch (error) { if (status) status.textContent = error.message; button.disabled = false; }
+  });
+  document.addEventListener('click', async function (event) {
+    var button = event.target.closest('[data-reveal-output]');
+    if (!button) return;
+    button.disabled = true;
+    try {
+      var output = button.dataset.revealOutput.split('/');
+      var result = await api('/outputs/reveal', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify({slug: output.shift(), filename: output.join('/')})});
+      button.textContent = result.ok ? 'Revealed' : (result.error || 'Could not reveal');
+    }
+    catch (error) { button.textContent = error.message; }
+    finally { button.disabled = false; }
+  });
   var panel = document.getElementById('render-presets');
   if (!panel) return;
   var form = document.getElementById('build-form');

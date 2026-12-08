@@ -26,6 +26,7 @@
   }
 
   function state() {
+    tools.dataset.submitting = String(submitting); tools.dataset.importing = String(importing);
     controls.hidden = !enable.checked;
     field('gemini').hidden = workflow.value !== 'gemini';
     field('elevenlabs').hidden = workflow.value !== 'elevenlabs';
@@ -72,7 +73,7 @@
     } else {
       video.pause();
       video.removeAttribute('src');
-      var progress = {submitting: 'Submitting to ElevenLabs…', pending: 'Clip pending at ElevenLabs.', generating: 'ElevenLabs is generating this clip.'};
+      var progress = {deleted: 'This generation was deleted.', submitting: 'Submitting to ElevenLabs…', pending: 'Clip pending at ElevenLabs.', generating: 'ElevenLabs is generating this clip.'};
       message.textContent = job.error || (progress[job.status] || 'Generation ' + job.status + '.') + ' You can keep editing; the generation is saved.';
       if ((job.status === 'pending' || job.status === 'generating' || job.status === 'submitting') && dialog.open && enable.checked) timer = setTimeout(check, 5000);
     }
@@ -211,7 +212,7 @@
   });
   jobsSelect.addEventListener('change', function () {
     var job = jobs.find(function (entry) { return entry.id === jobsSelect.value; });
-    if (job) { show(job); check(); }
+    if (job) { show(job); if (job.status !== 'deleted') check(); }
   });
   refresh.addEventListener('click', check);
   field('use').addEventListener('click', function () {

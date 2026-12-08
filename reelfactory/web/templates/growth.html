@@ -7,13 +7,13 @@
 <script defer src="{{ url_for('static', filename='growth.js') }}"></script>
 <div class="growth-workspace stack-lg">
   <header class="growth-heading">
-    <div><span class="section-label">Your content loop</span><h1>Make the next reel better.</h1>
-      <p class="subtitle">Find an idea, make it yours, publish it, and learn from the response.</p></div>
+    <div><span class="section-label">Content workflow</span><h1>Make the next reel better</h1>
+      <p class="subtitle">Research a topic, shape a brief, schedule a reel, and review its response.</p></div>
     <a class="button" href="{{ url_for('index') }}">Open reel editor</a>
   </header>
   <nav class="growth-nav" aria-label="Growth workflow">
-    <a href="#research">01 · Research</a><a href="#briefs">02 · Create</a>
-    <a href="#publish">03 · Schedule</a><a href="#results">04 · Learn</a>
+    <a href="#research">Research</a><a href="#briefs">Create</a>
+    <a href="#publish">Schedule</a><a href="#results">Learn</a><a href="#queue">Review &amp; track</a>
   </nav>
   {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
 
@@ -24,7 +24,7 @@
     <form method="post" action="{{ url_for('growth.search') }}" class="growth-search">
       {{ csrf() }}
       <label>Topic or question<input name="query" required minlength="2" maxlength="300" placeholder="Small-space storage ideas in India" value="{{ request.form.get('query', research.query if research else '') }}"></label>
-      <label>Search source<select name="source"><option value="news">News · free</option value="web" {% if request.form.get('source') == 'web' %}selected{% endif %}>Web · Tavily</option></select></label>
+      <label>Search source<select name="source"><option value="news">News · free</option><option value="web" {% if request.form.get('source') == 'web' %}selected{% endif %}>Web · Tavily</option></select></label>
       <label>Look back<select name="days">{% for days, label in [(1, '24 hours'), (7, '7 days'), (30, '30 days')] %}<option value="{{ days }}" {% if request.form.get('days', '7') == days|string %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
       <button class="button primary" type="submit">Search</button>
     </form>
@@ -76,10 +76,10 @@
       <input type="hidden" name="draft_id" value="{{ values.get('draft_id', '') }}">
       <label>Finished reel<select name="video" required><option value="">Choose a finished video</option>{% for video in videos %}<option value="{{ video }}" {% if selected_video == video %}selected{% endif %}>{{ video }}</option>{% endfor %}</select></label>
       <label>Account<select name="account_id" required><option value="">Choose an account</option>{% for account in accounts %}<option value="{{ account.id }}" {% if values.get('account_id') == account.id %}selected{% endif %}>{{ platforms[account.platform] }} · {{ account.name }}</option>{% endfor %}</select></label>
-      <label class="growth-wide">Title<input name="title" required minlength="2" maxlength="100" value="{{ values.get('title', '') }}" placeholder="A little space. A lot more possibility."></label>
+      <label class="growth-wide">Title<input name="title" required minlength="2" maxlength="100" value="{{ values.get('title', '') }}" placeholder="A compact shelf that clears a crowded corner."></label>
       <label class="growth-wide">Caption<textarea name="caption" required maxlength="63206" rows="4">{{ selected_caption }}</textarea></label>
       <label>Date and time<input type="datetime-local" name="local_time" required value="{{ values.get('local_time', default_time) }}"></label>
-      <label>UTC offset<input name="display_offset" required value="{{ values.get('display_offset', '+05:30') }}" pattern="[+-][0-9]{2}:[0-9]{2}"><span class="hint">India is +05:30. Use the offset for your scheduled date.</span></label>
+      <label>UTC offset<input name="display_offset" required value="{{ values.get('display_offset', '+05:30') }}" pattern="(\+|-)[0-9]{2}:[0-9]{2}"><span class="hint">India is +05:30. Use the offset for your scheduled date.</span></label>
       <label>YouTube visibility<select name="visibility">{% for value in ['private', 'unlisted', 'public'] %}<option value="{{ value }}" {% if values.get('visibility', 'private') == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}</select></label>
       <label>YouTube audience<select name="made_for_kids"><option value="no">Not made for kids</option><option value="yes" {% if values.get('made_for_kids') == 'yes' %}selected{% endif %}>Made for kids</option></select></label>
       <label class="growth-wide">Link to a brief (optional)<select name="brief_id"><option value="">No brief</option>{% for brief in briefs %}<option value="{{ brief.id }}" {% if values.get('brief_id') == brief.id %}selected{% endif %}>{{ brief.product }} · {{ brief.angle[:100] }}</option>{% endfor %}</select></label>

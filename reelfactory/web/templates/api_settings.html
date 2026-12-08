@@ -6,7 +6,18 @@
 <script defer src="{{ url_for('static', filename='api-settings.js') }}"></script>
 
 {% macro mark(card, large=false) %}
-<span class="api-provider-mark api-mark-{{ card.key }} {{ 'api-mark-large' if large else '' }}" aria-hidden="true">{{ {'gemini': 'G', 'inception': 'I', 'local': '>_', 'elevenlabs': 'Ⅱ', 'pexels': 'P', 'pixabay': 'px'}[card.key] }}</span>
+<span class="api-provider-mark api-mark-{{ card.key }} {{ 'api-mark-large' if large else '' }}" aria-hidden="true">
+<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+{% if card.key == 'gemini' %}<path d="M12 3 14 10l7 2-7 2-2 7-2-7-7-2 7-2z"/>
+{% elif card.key == 'inception' %}<path d="M7 4v16M17 4v16M7 12h10"/><circle cx="12" cy="12" r="8"/>
+{% elif card.key == 'local' %}<path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 6l-4 12"/>
+{% elif card.key == 'elevenlabs' %}<path d="M8 5v14M16 5v14"/>
+{% elif card.key == 'pexels' %}<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 16V8h4a2 2 0 0 1 0 4H9"/>
+{% elif card.key == 'pixabay' %}<circle cx="12" cy="12" r="9"/><path d="M9 17V7h4a2.5 2.5 0 0 1 0 5h-4"/>
+{% elif card.key == 'postiz' %}<path d="M5 18V6h8a4 4 0 0 1 0 8H5M14 14l5 5"/>
+{% elif card.key == 'tavily' %}<circle cx="12" cy="12" r="8"/><path d="M8 9h8M12 9v10M6 5l2 2M18 5l-2 2"/>
+{% else %}<circle cx="12" cy="12" r="8"/><path d="M8 12h8"/>{% endif %}
+</svg></span>
 {% endmacro %}
 {% macro key_field(key) %}
 <div class="api-key-field">
@@ -33,11 +44,10 @@
 <div class="api-workspace" data-api-settings data-active-provider="{{ active }}">
   <header class="api-page-head">
     <div>
-      <p class="api-eyebrow">YOUR WORKSPACE / CONNECTIONS</p>
+      <p class="api-eyebrow">Local services</p>
       <h1>API settings</h1>
-      <p class="api-intro">Your tools, connected to your creative process.</p>
+      <p class="api-intro">Set the services used for scripts, voiceovers, and photo searches.</p>
     </div>
-    <div class="api-local-badge">{{ icon('check', 15) }} Stored on this device</div>
   </header>
   <div class="api-overview">
     <div><span class="api-overview-icon">{{ icon('globe', 21) }}</span><p><strong data-configured-count>{{ configured_count }} of {{ cards|length }} providers have keys</strong><span>Connect only the services you want to use.</span></p></div>
@@ -55,13 +65,13 @@
         </a>
         {% endfor %}
       </nav>
-      <div class="api-sidebar-note"><strong>One setup. More possibilities.</strong><p>Your saved settings are used for new scripts, voiceovers and photo searches.</p></div>
+      <div class="api-sidebar-note"><strong>Provider settings</strong><p>Your saved settings are used for new scripts, voiceovers and photo searches.</p></div>
     </aside>
     <div class="api-editor">
       <div data-api-notice tabindex="-1" {% if not error and not saved_title %}hidden{% endif %}
            class="api-notice {{ 'api-notice-error' if error else 'api-notice-success' }}" role="{{ 'alert' if error else 'status' }}">
         {% if error %}<strong>Settings weren’t saved</strong><p>{{ error }}</p><p>Check the fields below and re-enter any new keys before saving.</p>
-        {% elif saved_title %}<strong>{{ saved_title }} settings saved</strong><p>New requests will use these settings. The connection has not been tested.</p>{% endif %}
+        {% elif saved_title %}<strong>{{ saved_title }} settings saved</strong><p>New requests will use these settings.</p>{% endif %}
       </div>
       {% for card in cards %}
       <section class="api-provider-panel" id="provider-{{ card.key }}" data-provider-panel="{{ card.key }}" aria-labelledby="title-{{ card.key }}">
@@ -99,7 +109,7 @@
             </details>
             {% endif %}
           </div>
-          <footer class="api-save-bar"><p data-save-state aria-live="polite">Changes apply to this provider only.</p><button type="submit" class="button primary">Save {{ card.title }} {{ icon('arrow-right', 16) }}</button></footer>
+          <footer class="api-save-bar"><div class="api-provider-test"><button type="button" class="button" data-test-provider="{{ card.key }}">Test connection</button><span class="api-test-result" data-test-result aria-live="polite"></span></div><p data-save-state aria-live="polite">Changes apply to this provider only.</p><button type="submit" class="button primary">Save {{ card.title }} {{ icon('arrow-right', 16) }}</button></footer>
         </form>
       </section>
       {% endfor %}

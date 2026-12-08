@@ -443,6 +443,11 @@ def cmd_serve(args) -> int:
     app = create_app(
         brand_path=Path(args.brand), products_root=Path(args.products), out_root=Path(args.out)
     )
+    if args.host in ("0.0.0.0", "::") or os.environ.get("REELFACTORY_ALLOW_LAN") == "1":
+        app.config["ALLOW_LAN"] = True
+        # The request guard in web.security applies the narrower private LAN
+        # rule; disable Flask's earlier static host list for this bind mode.
+        app.config["TRUSTED_HOSTS"] = None
     if args.host not in ("0.0.0.0", "::"):
         app.config["TRUSTED_HOSTS"].append(args.host)
     print(f"Reel Factory web UI running at http://{args.host}:{args.port}/  (Ctrl+C to stop)")

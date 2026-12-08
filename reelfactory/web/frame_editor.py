@@ -68,7 +68,7 @@ def save(slug):
                 or any(type(index) is not int or not 0 <= index < details['frame_count'] for index in indices)
                 or len(set(indices)) != len(indices)):
             raise ValueError(f'Choose 1 to {frames.MAX_PATCHES} different frames within this video.')
-        with tempfile.TemporaryDirectory(prefix='rf-frames-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='rf-frames-', dir=folder / 'photos') as temporary:
             scratch = Path(temporary)
             patches = {}
             for index in indices:

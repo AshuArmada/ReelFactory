@@ -104,9 +104,6 @@
     </div>
 
     <div class="step-nav">
-      {% if not is_new %}
-        <button type="submit" class="button primary">{{ icon("save", 17) }} Save</button>
-      {% endif %}
       <a class="button ghost" href="{{ url_for('index') }}">Cancel</a>
       <div class="spacer"></div>
       <span class="step-count">Step 1 of 3</span>
@@ -154,6 +151,7 @@
               <input type="hidden" name="photo_name" value="{{ name }}">
               <div class="tile-order">
                 <label class="visually-hidden" for="pos-{{ loop.index0 }}">Position of {{ name }}</label>
+                <span class="contact-index" aria-hidden="true">{{ '%02d'|format(loop.index) }}</span>
                 <input type="number" id="pos-{{ loop.index0 }}" name="photo_pos" value="{{ loop.index }}"
                        min="1" step="1" class="pos-input" aria-label="Position">
                 <span class="tile-move">
@@ -180,7 +178,7 @@
                     it. A <details> so it works with JS off. #}
                 <details class="tile-visual {{ 'is-stale' if photo_analysis.state == 'stale' }}">
                   <summary>
-                    <span class="tile-visual-head">{{ icon("sparkle", 13) }} Gemini sees</span>
+                    <span class="tile-visual-head">{{ icon("wand", 13) }} Gemini sees</span>
                     <span class="tile-visual-text">{{ visual }}</span>
                   </summary>
                 </details>
@@ -229,10 +227,10 @@
       </p>
 
       <details class="section" {% if notice or photo_analysis.state == 'stale' %}open{% endif %}>
-        <summary>{{ icon("sparkle", 18) }} Photo understanding <span class="summary-note">optional visual context for AI</span>{{ icon("chevron-down", 18, "chev") }}</summary>
+        <summary>{{ icon("wand", 18) }} Photo understanding <span class="summary-note">optional visual context for AI</span>{{ icon("chevron-down", 18, "chev") }}</summary>
       <div class="photo-analysis-panel" data-state="{{ photo_analysis.state }}">
         <div class="photo-analysis-head">
-          <div class="photo-analysis-icon">{{ icon("sparkle", 22) }}</div>
+          <div class="photo-analysis-icon">{{ icon("wand", 22) }}</div>
           <div class="photo-analysis-title">
             <div class="row">
               <h3>Photo understanding</h3>
@@ -284,7 +282,7 @@
             <button type="submit" class="button primary small" form="photo-analysis-form"
                     data-pending-label="Analyzing…"
                     data-pending-message="Gemini is reviewing the photos. Keep this page open.">
-              {{ icon("sparkle", 15) }}
+              {{ icon("wand", 15) }}
               <span class="btn-label">{{ 'Update photo context' if photo_analysis.state != 'missing' else 'Analyze photos' }}</span>
             </button>
           {% endif %}
@@ -372,9 +370,6 @@
     {% endif %}
 
     <div class="step-nav">
-      {% if not is_new %}
-        <button type="submit" class="button primary">{{ icon("save", 17) }} Save</button>
-      {% endif %}
       <button type="button" class="button" data-wizard-back>{{ icon("arrow-left", 16) }} Back</button>
       <div class="spacer"></div>
       <span class="step-count">Step 2 of 3</span>
@@ -500,7 +495,7 @@
     </details>
 
     <details class="section">
-      <summary>{{ icon("sparkle", 18) }} Script controls <span class="summary-note">rules for the AI, and hashtags</span>{{ icon("chevron-down", 18, "chev") }}</summary>
+      <summary>{{ icon("wand", 18) }} Script controls <span class="summary-note">rules for the AI, and hashtags</span>{{ icon("chevron-down", 18, "chev") }}</summary>
       <div class="section-body">
         <label>Template-writer seed <span class="label-hint">optional — reuse a number for repeatable offline wording</span>
           <input type="number" name="seed" step="1" value="{{ data.get('seed', '') }}" placeholder="automatic">
@@ -584,9 +579,9 @@
             <span class="chip chip-warn">{{ icon("alert", 13) }} {{ photo_notes|length }} with issues</span>
           {% endif %}
           {% if photo_analysis and photo_analysis.state == 'fresh' %}
-            <span class="chip">{{ icon("sparkle", 13) }} Analyzed</span>
+            <span class="chip">{{ icon("wand", 13) }} Analyzed</span>
           {% elif photo_analysis and photo_analysis.state == 'stale' %}
-            <span class="chip chip-warn">{{ icon("sparkle", 13) }} Refresh analysis</span>
+            <span class="chip chip-warn">{{ icon("wand", 13) }} Refresh analysis</span>
           {% endif %}
         </div>
         <div class="product-rail-actions">

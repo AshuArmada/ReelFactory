@@ -132,7 +132,7 @@
   });
   field('replace').addEventListener('click', function () { if (canEdit()) file.click(); });
   file.addEventListener('change', async function () {
-    var selected = file.files[0]; if (!selected || !canEdit()) return;
+    var selected = file.files[0]; if (!selected) return; if (!canEdit()) { file.value = ''; return; }
     if (selected.size > 16 * 1024 * 1024) { status.textContent = 'Choose an image smaller than 16 MB.'; file.value = ''; return; }
     loading = true; state();
     var request = serial;
@@ -155,6 +155,10 @@
     serial++; patches.clear(); dialog.close();
   }
   dialog.querySelectorAll('[data-frame-close]').forEach(function (button) { button.addEventListener('click', close); });
+  dialog.addEventListener('keydown', function (event) {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { if (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return; event.preventDefault(); load(index + (event.key === 'ArrowRight' ? 1 : -1)); }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); field('undo').click(); }
+  });
   dialog.addEventListener('cancel', function (event) { event.preventDefault(); close(); });
   dialog.addEventListener('close', function () { serial++; original = null; ctx.clearRect(0, 0, canvas.width, canvas.height); });
   form.addEventListener('frames:open', async function (event) {

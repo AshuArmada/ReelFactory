@@ -175,7 +175,7 @@
   <div id="script-preview">
     <div class="row script-toolbar" style="margin-bottom: var(--space-4);">
       <button type="button" class="button" data-open-script-tool="save-script-panel" hidden>{{ icon("save", 16) }} Save a version</button>
-      <button type="button" class="button" data-open-script-tool="rewrite-script-panel" hidden>{{ icon("sparkle", 16) }} Rewrite with instructions</button>
+      <button type="button" class="button" data-open-script-tool="rewrite-script-panel" hidden>{{ icon("wand", 16) }} Rewrite with instructions</button>
     </div>
     <div class="tabbed script-languages" data-start-tab="{{ request.form.get('_ui_tab', '0') }}">
       {% if previews|length > 1 %}
@@ -259,7 +259,7 @@
       </details>
 
       <details class="section rewrite-box" id="rewrite-script-panel" {% if steer or error %}open{% endif %}>
-        <summary>{{ icon("sparkle", 18) }} Rewrite with instructions {{ icon("chevron-down", 18, "chev") }}</summary>
+        <summary>{{ icon("wand", 18) }} Rewrite with instructions {{ icon("chevron-down", 18, "chev") }}</summary>
         <div class="section-body">
         <div class="row-between" style="align-items: flex-start;">
           <div>
@@ -286,7 +286,7 @@
         <div class="row" style="margin-top: var(--space-3);">
           <button type="submit" class="button" formaction="{{ url_for('script_preview', slug=slug) }}"
                   id="rewrite-btn" formnovalidate>
-            {{ icon("sparkle", 17) }} <span class="btn-label">Write a new draft</span>
+            {{ icon("wand", 17) }} <span class="btn-label">Write a new draft</span>
           </button>
           {% if previews|length > 1 %}
             {% for prev in previews %}
@@ -478,6 +478,8 @@
                  href="{{ url_for('output_file', slug=slug, filename=name) }}">
                 {{ icon("download", 15) }} Save
               </a>
+              <button type="button" class="button small" data-reveal-output="{{ name }}">Reveal in Explorer</button>
+              <button type="button" class="button small" data-copy-path="out/{{ slug }}/{{ name }}">Copy path</button>
             </figcaption>
           </figure>
         {% endfor %}
@@ -525,6 +527,8 @@
       data-free-nav novalidate
       data-photo-url="{{ url_for('product_photo', slug=slug, filename='__NAME__') }}"
       data-scene-upload-url="{{ url_for('scene_media_upload', slug=slug) }}"
+      data-product-slug="{{ slug }}"
+      data-hook-url="/products/{{ slug }}/script/hooks"
       data-ai-video-url="{{ url_for('ai_video.jobs', slug=slug) }}"
       data-ai-video-refresh-url="{{ url_for('ai_video.refresh', slug=slug, id='__JOB__') }}"
       data-ai-gemini-import-url="{{ url_for('ai_video.gemini_import', slug=slug) }}"
@@ -542,7 +546,7 @@
     <p>{{ research_brief.angle }}</p>
     <p class="hint">{{ research_brief.sources|length }} saved sources. Choose an AI writer to use this direction; the built-in writer uses fixed patterns.</p>
     <input type="hidden" name="research_brief_id" value="{{ research_brief.id }}">
-    <label><input type="checkbox" name="use_research" {% if use_research %}checked{% endif %}> Use this brief when generating or rewriting</label>
+    <label class="checkbox"><input type="checkbox" name="use_research" {% if use_research %}checked{% endif %}> Use this brief when generating or rewriting</label>
     {% if research_brief.sources %}<details><summary>View saved sources</summary><ul>{% for source in research_brief.sources %}<li><a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.title }}</a> · {{ source.published }}</li>{% endfor %}</ul></details>{% endif %}
   </section>
   {% endif %}
@@ -647,6 +651,12 @@
       {% endif %}
     </div>
 
+    <div class="row" style="margin: 12px 0;">
+      <button type="button" class="button small" data-generate-hooks>Generate 3 hooks</button>
+      <span class="hint" data-hook-status role="status" aria-live="polite"></span>
+    </div>
+    <div class="hook-variants-panel" data-hook-panel hidden></div>
+
     {% if versions %}
       <input type="hidden" name="steer" value="{{ steer|default('', true) }}">
       {{ version_picker(versions) }}
@@ -655,13 +665,13 @@
       {{ multi_summary(multi) }}
     {% elif not previews %}
       <div class="empty-state">
-        <div class="icon-circle">{{ icon("sparkle", 26) }}</div>
+        <div class="icon-circle">{{ icon("wand", 26) }}</div>
         <h3>No script yet</h3>
         <p>Write one now and you can edit every line before spending a couple of minutes on the render.</p>
         <div class="row" style="justify-content: center;">
           <button type="submit" class="button primary large" id="preview-btn"
                   formaction="{{ url_for('script_preview', slug=slug) }}" formnovalidate>
-            {{ icon("sparkle", 18) }} <span class="btn-label">Write the script</span>
+            {{ icon("wand", 18) }} <span class="btn-label">Write the script</span>
           </button>
           <button type="submit" class="button large" id="variants-btn"
                   formaction="{{ url_for('script_variants', slug=slug) }}" formnovalidate>
@@ -862,8 +872,8 @@
     <p class="hint" data-review-draft-status role="status" aria-live="polite"></p>
     <button type="button" class="button small" data-edit-script>Back to edit script</button>
 
-    <details class="card" id="render-presets">
-      <summary>Saved render presets</summary>
+    <details class="section card" id="render-presets">
+      <summary>Saved render presets {{ icon("chevron-down", 18, "chev") }}</summary>
       <p class="hint">Reuse language, shape, voice, speed, music and look settings across products. Scripts and media stay in this editor.</p>
       <label>Preset<select id="render-preset-choice"><option value="">Choose a preset</option></select></label>
       <div class="row" style="flex-wrap: wrap; margin: 12px 0;">
@@ -875,7 +885,7 @@
       <div class="row" style="flex-wrap: wrap; margin: 12px 0;">
         <button type="button" class="button small" data-preset-action="save">Save current settings</button>
         <label class="button small" for="render-preset-import">Import JSON</label>
-        <input id="render-preset-import" type="file" accept="application/json,.json" style="max-width: 100%;">
+        <input id="render-preset-import" type="file" accept="application/json,.json" class="visually-hidden">
       </div>
       <p id="render-preset-status" class="hint" role="status" aria-live="polite"></p>
     </details>
@@ -910,7 +920,14 @@
           <strong>Preview</strong>
           <span class="chip">Scene <span data-rail-scene>1</span> of <span data-rail-total>{{ rail.segments|length }}</span></span>
         </div>
-        <div class="rail-phone">
+        <div class="stage-controls">
+          <div class="stage-aspect-toggle" role="group" aria-label="Preview framing">
+            {% for a in ['9:16', '4:5', '1:1', '16:9'] %}<button type="button" class="button small" data-aspect="{{ a }}" aria-pressed="{{ 'true' if a == '9:16' else 'false' }}">{{ a }}</button>{% endfor %}
+          </div>
+          <button type="button" class="button small" data-safe-zones aria-pressed="false">Safe zones</button>
+        </div>
+        <div class="rail-stage" data-rail-stage data-aspect="9:16">
+          <div class="rail-phone">
           <div data-rail-media>
             {% if shown %}
               {% if shown|is_clip %}
@@ -921,13 +938,23 @@
             {% endif %}
           </div>
           <div class="rail-overlay" data-rail-overlay>{{ first.overlay }}</div>
+          <div class="safe-zone-overlay" data-safe-zone-overlay hidden aria-hidden="true"><span class="safe-zone-actions">Reels / Shorts actions</span><span class="safe-zone-caption">Caption safe area</span></div>
+          </div>
+        </div>
+        <p class="hint tabular" data-scene-timings></p>
+        <div class="row">
+          <button type="button" class="button small" data-stage-play aria-pressed="false">Play</button>
+          <input type="range" min="0" max="0" value="0" step="1" data-stage-scrubber aria-label="Scene scrubber">
+          <span class="hint tabular" data-stage-duration>0:00</span>
         </div>
         <nav class="rail-strip" data-rail-strip aria-label="Jump to a scene"></nav>
       </section>
     {% else %}
-      <section class="card rail-preview rail-empty">
-        <div class="rail-phone">{{ icon("film", 26) }}</div>
-        <p class="hint rail-note">Your scenes appear here once the script is written.</p>
+      <section class="card rail-preview rail-empty" data-rail-preview>
+        <div class="stage-controls"><div class="stage-aspect-toggle" role="group" aria-label="Preview framing">{% for a in ['9:16', '4:5', '1:1', '16:9'] %}<button type="button" class="button small" data-aspect="{{ a }}" aria-pressed="{{ 'true' if a == '9:16' else 'false' }}">{{ a }}</button>{% endfor %}</div><button type="button" class="button small" data-safe-zones aria-pressed="false">Safe zones</button></div>
+        <div class="rail-stage" data-rail-stage data-aspect="9:16"><div class="rail-phone"><div data-rail-media>{{ icon("film", 26) }}</div><div class="rail-overlay" data-rail-overlay></div><div class="safe-zone-overlay" data-safe-zone-overlay hidden aria-hidden="true"><span class="safe-zone-actions">Reels / Shorts actions</span><span class="safe-zone-caption">Caption safe area</span></div></div></div>
+        <p class="hint rail-note" data-scene-timings>Your scenes appear here once the script is written.</p>
+        <div class="row"><button type="button" class="button small" data-stage-play aria-pressed="false">Play</button><input type="range" min="0" max="0" value="0" step="1" data-stage-scrubber aria-label="Scene scrubber"><span class="hint tabular" data-stage-duration>0:00</span></div><nav class="rail-strip" data-rail-strip aria-label="Jump to a scene"></nav>
       </section>
     {% endif %}
 
@@ -1033,6 +1060,8 @@
             <div class="output-actions">
               <a class="button small" href="{{ url_for('output_file', slug=slug, filename=name) }}" download
                  aria-label="Download {{ name }}">{{ icon("download", 15) }} Save</a>
+              <button type="button" class="button small" data-reveal-output="{{ name }}">Reveal in Explorer</button>
+              <button type="button" class="button small" data-copy-path="out/{{ slug }}/{{ name }}">Copy path</button>
               <label class="output-select">
                 <input type="checkbox" name="delete_file" value="{{ name }}" class="output-check"
                        aria-label="Select {{ name }} for deletion"> Select
@@ -1048,10 +1077,12 @@
             <span class="thumb-empty">{{ icon("list", 16) }}</span>
             <div class="file-meta">
               <div class="file-name">{{ name }}</div>
-              <div class="file-sub">caption text</div>
+              <div class="file-sub">{{ 'Render recipe' if name.endswith('.recipe.json') else 'caption text' }}</div>
             </div>
             <a class="button small" href="{{ url_for('output_file', slug=slug, filename=name) }}" download
                aria-label="Download {{ name }}">{{ icon("download", 15) }} Save</a>
+            <button type="button" class="button small" data-reveal-output="{{ name }}">Reveal in Explorer</button>
+            <button type="button" class="button small" data-copy-path="out/{{ slug }}/{{ name }}">Copy path</button>
             <label class="output-select">
               <input type="checkbox" name="delete_file" value="{{ name }}" class="output-check"
                      aria-label="Select {{ name }} for deletion"> Select
@@ -1555,4 +1586,7 @@
     <button type="button" class="button primary" data-frame-save disabled>Save edited clip</button>
   </div>
 </dialog>
+<script>
+(function(){var field=document.getElementById('render-preset-name');if(field)field.addEventListener('keydown',function(event){if(event.key==='Enter'){event.preventDefault();var save=document.querySelector('[data-preset-action="save"]');if(save)save.click();}});})();
+</script>
 {% endblock %}

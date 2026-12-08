@@ -1,3 +1,4 @@
+/* Palette & spacing tokens guided by unslop (CC BY 4.0, @heydamir) */
 /* ===========================================================================
    Reel Factory — design system
    Style: Calm Light. A bright, low-contrast workspace (Canva / Kapwing /
@@ -9,7 +10,7 @@
      60%  --bg .......... page ground, the large calm surface
      30%  --surface / --border ..... cards, inputs, rails, dividers
      10%  --accent ................. primary CTA, current step, focus ring
-   Indigo is scarce on purpose: anything indigo means "this is the next step".
+   Terracotta marks the active choice and the primary action.
 
    Flow follows one idea: one decision per screen. Long forms are wizards
    (.stepper + .step), never a wall of forty fields.
@@ -17,34 +18,34 @@
 
 :root {
   /* --- 60%: ground ----------------------------------------------------- */
-  --bg:            #faf9f7;   /* warm off-white: softer than pure #fff */
-  --bg-sunken:     #f2f1ee;   /* wells, section bodies, code */
+  --bg:            #f7f4ee;   /* warm off-white: softer than pure #fff */
+  --bg-sunken:     #efe9df;   /* wells, section bodies, code */
 
   /* --- 30%: surfaces + structure --------------------------------------- */
-  --surface:       #ffffff;
-  --surface-2:     #f5f4f1;
-  --surface-3:     #e9e7e2;
-  --border:        #e5e2dc;
-  --border-strong: #d3cfc7;
+  --surface:       #fdfbf7;
+  --surface-2:     #f4efe6;
+  --surface-3:     #efe9df;
+  --border:        rgba(31, 27, 22, 0.09);
+  --border-strong: rgba(31, 27, 22, 0.16);
 
   /* --- text ------------------------------------------------------------ */
-  --text:          #1c1b19;   /* 15.9:1 on --bg */
-  --text-muted:    #57534e;   /*  7.5:1 on --bg */
-  --text-faint:    #8a857d;   /*  3.6:1 — decorative / large only */
+  --text:          #1f1b16;   /* 15.9:1 on --bg */
+  --text-muted:    #5e554a;   /*  7.5:1 on --bg */
+  --text-faint:    #7b7266;   /*  3.6:1 — decorative / large only */
 
   /* --- 10%: accent ----------------------------------------------------- */
-  --accent:        #4f46e5;   /* indigo — fills, current step, indicators */
-  --accent-strong: #4338ca;   /* button ground: 8.6:1 with white text */
-  --accent-hover:  #3730a3;
-  --accent-text:   #4338ca;   /* accent as *text* on light: 8.6:1 */
-  --accent-wash:   #eef2ff;
-  --accent-border: #c7d2fe;
+  --accent:        #c2410c; /* Studio accent for actions and current step */
+  --accent-strong: #9a3412;
+  --accent-hover:  #7c2d12;
+  --accent-text:   #9a3412;
+  --accent-wash:   #fff4ed;
+  --accent-border: #fed7aa;
 
   /* --- status ---------------------------------------------------------- */
-  --ok:            #15803d;
+  --ok:            #16a34a;
   --ok-wash:       #f0fdf4;
   --ok-border:     #bbf7d0;
-  --danger:        #b91c1c;
+  --danger:        #dc2626;
   --danger-wash:   #fef2f2;
   --danger-border: #fecaca;
 
@@ -65,9 +66,9 @@
   --shadow-1: 0 1px 2px rgba(28, 27, 25, 0.05);
   --shadow-2: 0 4px 14px rgba(28, 27, 25, 0.07);
   --shadow-3: 0 14px 34px rgba(28, 27, 25, 0.12);
-  --ring:     0 0 0 4px rgba(79, 70, 229, 0.14);
+  --ring:     0 0 0 2px rgba(31, 27, 22, 0.16);
 
-  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --dur: 170ms;
 
   --z-sticky: 20; --z-header: 40; --z-overlay: 100;
@@ -86,13 +87,13 @@ body {
   min-height: 100dvh;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: "Instrument Sans", "DM Sans", system-ui, sans-serif;
   font-size: var(--text-base);          /* 16px: no iOS auto-zoom on inputs */
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
 
-h1, h2, h3, h4 { margin: 0; line-height: 1.25; font-weight: 650; letter-spacing: -0.015em; }
+h1, h2, h3, h4 { margin: 0; line-height: 1.25; font-weight: 600; letter-spacing: 0; }
 h1 { font-size: var(--text-2xl); }
 h2 { font-size: var(--text-xl); }
 h3 { font-size: var(--text-lg); }
@@ -148,7 +149,7 @@ code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.9
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-3) var(--space-5);
-  background: rgba(250, 249, 247, 0.85);
+  background: rgba(247, 244, 238, 0.94);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
 }
@@ -158,9 +159,9 @@ code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.9
   align-items: center;
   gap: var(--space-3);
   color: var(--text);
-  font-weight: 700;
+  font-weight: 600;
   font-size: var(--text-base);
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
   text-decoration: none;
   padding: var(--space-2);
   margin: calc(var(--space-2) * -1);
@@ -172,7 +173,7 @@ code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.9
   width: 30px; height: 30px;
   flex: none;
   border-radius: 9px;
-  background: linear-gradient(150deg, #6366f1, var(--accent-strong));
+  background: var(--text);
   color: #fff;
   box-shadow: var(--shadow-1);
 }
@@ -204,7 +205,7 @@ code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.9
   border-radius: var(--radius);
   color: var(--text-muted);
   font-size: var(--text-sm);
-  font-weight: 550;
+  font-weight: 500;
   text-decoration: none;
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
@@ -213,7 +214,7 @@ code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.9
 .topbar nav a[aria-current="page"] {
   color: var(--accent-text);
   background: var(--accent-wash);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 main {
@@ -271,8 +272,8 @@ main.narrow { max-width: 900px; }
 .hint  { color: var(--text-muted); font-size: var(--text-sm); max-width: var(--measure); }
 
 .section-label {
-  font-size: var(--text-xs); font-weight: 650;
-  letter-spacing: 0.06em; text-transform: uppercase;
+  font-size: var(--text-xs); font-weight: 600;
+  letter-spacing: 0; text-transform: none;
   color: var(--text-faint);
   margin-bottom: var(--space-3);
 }
@@ -304,7 +305,7 @@ main.narrow { max-width: 900px; }
   border: 1px solid var(--border);
   color: var(--text-muted);
   font-size: var(--text-xs);
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
 }
 .chip.accent { background: var(--accent-wash); border-color: var(--accent-border); color: var(--accent-text); }
@@ -378,7 +379,7 @@ main.narrow { max-width: 900px; }
   padding: var(--space-5) var(--space-6);
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
-  background: linear-gradient(120deg, var(--accent-wash), var(--surface) 55%);
+  background: var(--surface);
   box-shadow: var(--shadow-1);
 }
 .brand-banner .meta {
@@ -490,7 +491,7 @@ main.narrow { max-width: 900px; }
 }
 .product-info { padding: var(--space-4); flex: 1; min-width: 0; }
 .product-info .name {
-  font-weight: 650;
+  font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .product-info .name-hi { color: var(--text-muted); font-size: var(--text-sm); }
@@ -552,7 +553,7 @@ label.checkbox {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
-  font-weight: 550;
+  font-weight: 500;
   cursor: pointer;
   transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
@@ -569,7 +570,7 @@ input[type="checkbox"], input[type="radio"] {
   cursor: pointer;
 }
 
-input[type="text"], input[type="number"], input[type="tel"], input[type="url"],
+input[type="text"], input[type="search"], input[type="number"], input[type="tel"], input[type="url"],
 select, textarea {
   width: 100%;
   min-height: 44px;
@@ -587,7 +588,7 @@ input:hover:not(:disabled), select:hover, textarea:hover { border-color: var(--t
 input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: var(--ring);
+  box-shadow: none; outline: 2px solid var(--accent); outline-offset: 1px;
 }
 ::placeholder { color: var(--text-faint); }
 
@@ -707,13 +708,15 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   width: 3.2em; min-height: 32px; padding: 2px var(--space-2);
   text-align: center;
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
+  font-weight: 600;
 }
 .photo-tile .tile-move { display: flex; gap: 2px; margin-left: auto; }
 .photo-tile .tile-move .button { padding: 0 var(--space-2); min-height: 32px; }
 .photo-tile:has(input:checked) { border-color: var(--danger); background: var(--danger-wash); }
-.photo-tile:has(input:checked) img { opacity: 0.45; }
-.photo-tile img {
+.photo-tile:has(input:checked) img,
+.photo-tile:has(input:checked) video { opacity: 0.45; }
+.photo-tile img,
+.photo-tile video {
   width: 100%; aspect-ratio: 1 / 1;
   object-fit: cover; display: block;
   background: var(--surface-2);
@@ -723,7 +726,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   min-height: 40px;
   padding: var(--space-2) var(--space-3);
   font-size: var(--text-xs);
-  font-weight: 550;
+  font-weight: 500;
   color: var(--text-muted);
   border-top: 1px solid var(--border);
 }
@@ -743,7 +746,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 }
 .photo-tile .tile-note-head {
   display: flex; align-items: center; gap: var(--space-1);
-  font-weight: 650;
+  font-weight: 600;
   color: var(--danger);
   font-variant-numeric: tabular-nums;
 }
@@ -783,7 +786,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
    page's doomed red. */
 .pick-tile:has(input:checked) { border-color: var(--accent); background: var(--accent-wash); }
 .pick-tile:has(input:checked) img { opacity: 1; }
-.pick-tile:has(input:checked) .tile-foot { color: var(--accent-text); font-weight: 650; }
+.pick-tile:has(input:checked) .tile-foot { color: var(--accent-text); font-weight: 600; }
 /* Portrait, unlike the square tiles on the product page: these are photos
    you have not seen before, and a 1:1 crop hides most of what you are
    choosing between. */
@@ -826,7 +829,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .photo-tile .tile-visual-head {
   display: flex; align-items: center; gap: var(--space-1);
   margin-bottom: var(--space-1);
-  font-weight: 650;
+  font-weight: 600;
   color: var(--accent-text);
 }
 .photo-tile .tile-visual.is-stale .tile-visual-head { color: var(--danger); }
@@ -843,11 +846,11 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .photo-tile .tile-visual[open] .tile-visual-text { display: block; -webkit-line-clamp: unset; line-clamp: none; }
 .photo-tile .tile-visual:not([open]) summary::after {
   content: "More"; display: block; margin-top: var(--space-1);
-  font-weight: 650; color: var(--accent-text);
+  font-weight: 600; color: var(--accent-text);
 }
 .photo-tile .tile-visual[open] summary::after {
   content: "Less"; display: block; margin-top: var(--space-1);
-  font-weight: 650; color: var(--accent-text);
+  font-weight: 600; color: var(--accent-text);
 }
 
 /* Once app.js has turned "View photo issues" into a dialog button, it rides
@@ -871,12 +874,12 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   padding: var(--space-5);
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-lg);
-  background: linear-gradient(145deg, var(--accent-wash), var(--surface) 58%);
+  background: var(--surface);
   box-shadow: var(--shadow-1);
 }
 .photo-analysis-panel[data-state="stale"] {
   border-color: var(--danger-border);
-  background: linear-gradient(145deg, var(--danger-wash), var(--surface) 58%);
+  background: var(--surface);
 }
 .photo-analysis-head {
   display: flex; align-items: flex-start; gap: var(--space-3);
@@ -911,7 +914,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   background: var(--surface);
   color: var(--text-muted);
   font-size: var(--text-xs);
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
 }
 .analysis-status.success { border-color: var(--accent-border); color: var(--accent-text); }
@@ -1006,7 +1009,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
    stepper is an enhancement, not a requirement. */
 .stepper { display: none; }
 
-.wizard .step { display: flex; flex-direction: column; gap: var(--space-5); }
+.wizard .step { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-5); }
+.wizard .step > .card, .wizard .step > .form-grid { width: 100%; }
 .wizard.is-wizard .step[hidden] { display: none; }
 /* Between first paint and app.js booting, show only the opening step — but
    only where JS exists to move off it. Drops out the moment app.js takes
@@ -1050,7 +1054,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   background: var(--surface-3);
   color: var(--text-muted);
   font-size: var(--text-xs);
-  font-weight: 700;
+  font-weight: 600;
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 .stepper .step-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1123,10 +1127,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .choice:has(input:checked) {
   border-color: var(--accent);
   background: var(--accent-wash);
-  box-shadow: var(--ring);
+  box-shadow: none; outline: 2px solid var(--accent); outline-offset: 1px;
 }
 .choice .choice-body { min-width: 0; flex: 1; }
-.choice .choice-title { display: block; font-weight: 650; font-size: var(--text-sm); color: var(--text); }
+.choice .choice-title { display: block; font-weight: 600; font-size: var(--text-sm); color: var(--text); }
 .choice:has(input:checked) .choice-title { color: var(--accent-text); }
 .choice .choice-note { display: block; color: var(--text-muted); font-size: var(--text-xs); margin-top: 3px; line-height: 1.45; }
 /* Tick box: empty ring by default, filled tick when chosen. */
@@ -1162,9 +1166,9 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .version-card:hover { border-color: var(--border-strong); }
 .version-card input[type="checkbox"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .version-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.version-card:has(input:checked) { border-color: var(--accent); background: var(--accent-wash); box-shadow: var(--ring); }
+.version-card:has(input:checked) { border-color: var(--accent); background: var(--accent-wash); box-shadow: none; outline: 2px solid var(--accent); outline-offset: 1px; }
 .version-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
-.version-card .version-name { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 650; font-size: var(--text-sm); color: var(--text); }
+.version-card .version-name { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: var(--text-sm); color: var(--text); }
 .version-card:has(input:checked) .version-name { color: var(--accent-text); }
 /* A tick box, not a radio dot: several versions can be checked at once.
    Same shape as .choice .mark (defined earlier) but scoped to this
@@ -1257,8 +1261,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 }
 .script-segments li:first-child { border-top: none; padding-top: var(--space-2); }
 .script-segments .role {
-  font-size: var(--text-xs); font-weight: 650;
-  letter-spacing: 0.05em; text-transform: uppercase;
+  font-size: var(--text-xs); font-weight: 600;
+  letter-spacing: 0; text-transform: none;
   color: var(--accent-text);
   padding-top: 3px;
 }
@@ -1306,9 +1310,9 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .segment-row:first-child { border-top: none; padding-top: 0; }
 .segment-row .seg-role select {
   font-size: var(--text-xs);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
+  text-transform: none;
   color: var(--accent-text);
   min-height: 38px;
 }
@@ -1374,7 +1378,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
      aspect ratio keeps a 16:9 render from being boxed into a tall frame. */
   max-height: 60vh;
   border-radius: var(--radius);
-  background: #000;
+  background: var(--stage);
   display: block;
 }
 .done-video figcaption {
@@ -1485,7 +1489,7 @@ details.reveal .chev { transition: transform var(--dur) var(--ease); }
 
 .output-select {
   flex-direction: row; align-items: center; gap: var(--space-2);
-  font-size: var(--text-xs); font-weight: 550; color: var(--text-muted);
+  font-size: var(--text-xs); font-weight: 500; color: var(--text-muted);
   cursor: pointer;
 }
 .output-select input { width: 16px; height: 16px; }
@@ -1558,7 +1562,7 @@ details.reveal .chev { transition: transform var(--dur) var(--ease); }
 .ai-video-tools select, .ai-video-tools textarea { width: 100%; min-width: 0; }
 .ai-video-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .ai-video-tools [data-ai-result] { display: grid; gap: var(--space-3); }
-.ai-video-tools video { display: block; width: 100%; max-height: 320px; background: #111; border-radius: var(--radius-sm); }
+.ai-video-tools video { display: block; width: 100%; max-height: 320px; background: var(--stage); border-radius: var(--radius-sm); }
 .ai-video-tools[hidden], .ai-video-tools [hidden] { display: none; }
 
 /* ============================================================= responsive = */
@@ -1642,7 +1646,7 @@ main.workspace { max-width: 1440px; }
 .rail-overlay {
   position: absolute; left: var(--space-3); right: var(--space-3); bottom: 22%;
   color: #fff; text-align: center;
-  font-weight: 700; font-size: var(--text-sm); line-height: 1.3;
+  font-weight: 600; font-size: var(--text-sm); line-height: 1.3;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
   overflow-wrap: anywhere;
 }
@@ -1802,4 +1806,33 @@ main.workspace { max-width: 1440px; }
   }
   .product-card:hover { transform: none; }
   .build-progress .bar::after { width: 100%; animation: none; }
+}
+
+
+/* Shared studio details */
+.photo-tile video { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; display: block; background: var(--stage); }
+.photo-tile .pos-input { width: 48px; min-width: 48px; font-variant-numeric: tabular-nums; }
+label:has(> input[type="checkbox"]) { flex-direction: row; align-items: center; gap: var(--space-2); }
+.product-card .actions, .product-card .card-actions { flex-wrap: nowrap; gap: var(--space-1); }
+.product-card .actions .button, .product-card .card-actions .button { flex: 1 1 0; min-width: 0; padding-inline: var(--space-2); white-space: nowrap; }
+.stage-aspect-toggle { display: inline-flex; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.stage-aspect-toggle [aria-pressed="true"] { color: var(--accent-text); background: var(--accent-wash); }
+.safe-zone-overlay { position: absolute; inset: 8%; border: 1px dashed rgba(255,255,255,.6); pointer-events: none; }
+.safe-zone-overlay::before { content: ""; position: absolute; inset: 14% 0; border-block: 1px dashed rgba(255,255,255,.35); }
+.contact-index { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; font-size: var(--text-xs); color: var(--text-muted); }
+.dropzone-active { border-color: var(--accent) !important; border-style: dashed !important; background: var(--accent-wash) !important; }
+.hook-variants-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.kbd-key { display: inline-grid; min-width: 24px; min-height: 24px; place-items: center; padding: 0 6px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--surface); color: var(--text-muted); font: 500 12px/1 "JetBrains Mono", ui-monospace, Consolas, monospace; }
+.queue-pill { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-muted); font-size: var(--text-xs); text-decoration: none; white-space: nowrap; }
+.queue-pill[hidden] { display: none; }
+.queue-pill[data-active="true"] { border-color: var(--accent-border); color: var(--accent-text); }
+.shortcuts-dialog { width: min(520px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
+.shortcuts-dialog::backdrop { background: rgba(20, 18, 15, .55); }
+.shortcuts-list { display: grid; grid-template-columns: 1fr auto; gap: 12px 20px; margin: 20px 0; }
+.shortcuts-list dt { color: var(--text-muted); }
+html { scroll-padding-bottom: 112px; }
+@media (max-width: 760px) {
+  html, body, main { scroll-padding-bottom: 120px; }
+  .form-actions, .step-nav { position: static !important; inset: auto !important; }
+  .product-card .actions, .product-card .card-actions { gap: 4px; }
 }

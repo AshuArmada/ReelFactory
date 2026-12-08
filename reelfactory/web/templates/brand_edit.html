@@ -182,6 +182,13 @@
         </label>
       {% endif %}
     {% endfor %}
+    <div class="row" style="flex-wrap:wrap;">
+      <button type="button" class="button small" data-test-voice="en">Test voice ? English</button>
+      <button type="button" class="button small" data-test-voice="hi">Test voice ? Hindi</button>
+    </div>
+    <p class="hint" data-voice-sample-status role="status" aria-live="polite"></p>
+    <audio data-voice-sample-audio controls hidden></audio>
+
     {% for a in assets if a.key == 'music' %}
       {{ asset_field(a) }}
     {% endfor %}
@@ -237,7 +244,7 @@
     </label>
 
     <details class="section">
-      <summary>{{ icon("sparkle", 18) }} AI model names <span class="summary-note">only if you're not using the defaults</span>{{ icon("chevron-down", 18, "chev") }}</summary>
+      <summary>{{ icon("wand", 18) }} AI model names <span class="summary-note">only if you're not using the defaults</span>{{ icon("chevron-down", 18, "chev") }}</summary>
       <div class="section-body">
         {% for key, label in ai_fields %}
           <label>{{ label }}
@@ -255,4 +262,7 @@
   </div>
 </form>
 
+<script>
+(function(){var root=document.querySelector('form');var status=document.querySelector('[data-voice-sample-status]'),audio=document.querySelector('[data-voice-sample-audio]');if(!root||!status||!audio)return;root.querySelectorAll('[data-test-voice]').forEach(function(button){button.addEventListener('click',async function(){var lang=button.dataset.testVoice,provider=root.querySelector('[name="default_tts"]'),voice=root.querySelector('[name="voice_'+lang+'"]'),rate=root.querySelector('[name="rate_'+lang+'"]'),csrf=document.querySelector('meta[name="csrf-token"]');button.disabled=true;status.textContent='Preparing a '+(lang==='hi'?'Hindi':'English')+' voice sample';audio.hidden=true;try{var response=await fetch('/brand/voice-sample',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf?csrf.content:''},body:JSON.stringify({provider:provider?provider.value:'edge',voice:voice?voice.value:'',rate:rate?rate.value:'',lang:lang})});var data=await response.json();if(!response.ok)throw new Error(data.error||'Could not create a voice sample.');if(!data.url)throw new Error('The server returned no audio URL.');audio.src=data.url;audio.hidden=false;await audio.play();status.textContent='Playing the '+(lang==='hi'?'Hindi':'English')+' sample.';}catch(error){status.textContent=error.message||'Could not play the sample.';}finally{button.disabled=false;}});});})();
+</script>
 {% endblock %}

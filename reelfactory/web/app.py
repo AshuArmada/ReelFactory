@@ -15,6 +15,10 @@ import secrets
 import tempfile
 import stat
 import sys
+import os
+import subprocess
+import hashlib
+import time
 from functools import wraps
 from dataclasses import asdict, replace
 from datetime import datetime
@@ -45,6 +49,7 @@ from ..render import ASPECTS, RenderError, photo_advice, validate_video, validat
 from ..storage import file_lock, atomic_text
 from ..stock import StockError
 from ..voice import TTSError
+from .. import voice as rf_voice
 from .diagnostics import configure_diagnostics, record_failure
 from .preview_cache import PreviewCache
 
@@ -155,7 +160,22 @@ def _not_found_page(message: str):
 
 def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     app = Flask(__name__)
-    app.secret_key = secrets.token_hex(32)
+    explicit_secret = os.environ.get("REELFACTORY_SECRET_KEY")
+    if explicit_secret:
+        app.secret_key = explicit_secret
+    elif app.config.get("TESTING"):
+        app.secret_key = secrets.token_hex(32)
+    else:
+        state_key = brand_path.parent / ".reelfactory-secret-key"
+        try:
+            state_key.parent.mkdir(parents=True, exist_ok=True)
+            if not state_key.exists():
+                state_key.write_text(secrets.token_hex(32), encoding="ascii")
+            app.secret_key = state_key.read_text(encoding="ascii").strip()
+            if len(app.secret_key) < 32:
+                raise ValueError("invalid key")
+        except (OSError, ValueError):
+            app.secret_key = secrets.token_hex(32)
     configure_diagnostics(app, brand_path.parent)
     from .security import configure as configure_security
     configure_security(app)
@@ -238,6 +258,9 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             slug=slug, langs=LANGS, aspects=list(ASPECTS),
             script_choices=rf_cli.SCRIPT_CHOICES, tts_choices=rf_cli.TTS_CHOICES,
             presets=rf_cli.PRESETS, outputs=_list_outputs(out_root / slug),
+            output_types={name: ("recipe" if name.endswith(".recipe.json") else
+                                 "caption" if name.endswith(".txt") else "file")
+                          for name in _list_outputs(out_root / slug)},
             chosen=chosen, roles=SEGMENT_ROLES, variant_count=VARIANT_COUNT,
             saved_scripts=_load_saved_scripts(products_root, slug),
             # The script editor shows the photo each line will be rendered
@@ -668,7 +691,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             if owner is None:
                 return {"error": "Choose the product shown in this scene before uploading media."}, 400
         # Unique names keep simultaneous uploads and existing scene choices safe.
-        name = "scene-" + secrets.token_hex(12) + Path(secure_filename(upload.filename)).suffix.lower()
+        name = "scene-" + secrets.token_hex(12) + Path(upload.filename.replace("\\", "/")).suffix.lower()
         photo_dir = prod_dir / "photos"
         destination = photo_dir / name
         try:
@@ -964,6 +987,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                                    start_step=2, error=str(exc)), 400
 
     @app.post("/products/<slug>/build")
+    @product_transaction
     def build_run(slug):
         prod_dir = products_root / slug
         try:
@@ -1446,6 +1470,131 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             return "No such output folder.", 404
         return send_from_directory(out_dir, filename)
 
+    @app.post("/outputs/reveal")
+    def outputs_reveal():
+        payload = request.get_json(silent=True) or {}
+        slug, filename = payload.get("slug", ""), payload.get("filename")
+        folder = _safe_child_dir(out_root, slug) if isinstance(slug, str) else None
+        if folder is None:
+            return {"ok": False, "error": "Invalid output folder."}, 400
+        target = folder
+        if filename is not None:
+            if (not isinstance(filename, str) or not filename or Path(filename).name != filename
+                    or filename in {".", ".."} or "/" in filename or "\\" in filename):
+                return {"ok": False, "error": "Invalid filename."}, 400
+            target = (folder / filename).resolve()
+            if target.parent != folder.resolve():
+                return {"ok": False, "error": "Invalid filename."}, 400
+            if not target.is_file():
+                return {"ok": False, "error": "Output file not found."}, 404
+        if not folder.is_dir():
+            return {"ok": False, "error": "Output folder not found."}, 404
+        if app.testing:
+            return {"ok": True, "path": str(target)}
+        try:
+            if sys.platform == "win32":
+                command = ["explorer", f"/select,{target}"] if filename else ["explorer", str(target)]
+            elif sys.platform == "darwin":
+                command = ["open", "-R", str(target)] if filename else ["open", str(target)]
+            else:
+                command = ["xdg-open", str(folder)]
+            subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            # Headless local servers still return the location for manual access.
+            pass
+        return {"ok": True, "path": str(target)}
+
+    @app.post("/products/batch-queue")
+    def batch_queue():
+        data = request.get_json(silent=True) or {}
+        slugs, langs = data.get("slugs", []), data.get("langs", ["hi"])
+        if not isinstance(slugs, list) or not isinstance(langs, list) or not all(x in LANGS for x in langs):
+            return {"ok": False, "queued": [], "errors": [{"error": "Choose valid products and languages."}]}, 400
+        queued, errors = [], []
+        brand = Brand.load(brand_path)
+        args = types.SimpleNamespace(tts=brand.default_tts, voice_rate="", voice_delivery=brand.voice_delivery,
+            preset="medium", no_music=False, script=data.get("writer", "template"), steer="", template=data.get("template") or None,
+            visual_effects="none", effect_strength=.7, keep_temp=False)
+        queue = app.extensions["render_queue"]
+        for slug in dict.fromkeys(slugs):
+            prod_dir = _safe_product_dir(products_root, slug) if isinstance(slug, str) else None
+            if prod_dir is None:
+                errors.append({"slug": slug, "error": "Invalid product."}); continue
+            try:
+                prod = Product.load(prod_dir)
+                segments_by_lang = {lang: copywriter.build(prod, brand, lang) for lang in langs}
+                photos = [p.name for p in prod.photos]
+                runs = [dict(lang=lang, segments=[asdict(s) for s in segments_by_lang[lang]], photos=photos[:len(segments_by_lang[lang])]) for lang in langs]
+                queue.enqueue(prod, brand, args, ["9:16"], runs)
+                queued.append(slug)
+            except (ValueError, OSError) as exc:
+                errors.append({"slug": slug, "error": str(exc)})
+        if queued:
+            queue.start()
+        return {"ok": not errors, "queued": queued, "errors": errors}
+
+    @app.post("/products/<slug>/script/hooks")
+    def script_hooks(slug):
+        data = request.get_json(silent=True) or {}
+        lang, count = data.get("lang", "hi"), data.get("count", 3)
+        if lang not in LANGS or type(count) is not int or not 1 <= count <= 5:
+            return {"ok": False, "error": "Choose a valid language and hook count."}, 400
+        try:
+            existing = data.get("segments", [])
+            if not isinstance(existing, list) or len(existing) > 20:
+                return {"ok": False, "error": "Choose valid body scenes."}, 400
+            body = "\n".join(str(item.get("voice", ""))[:1000] for item in existing if isinstance(item, dict))[:4000]
+            prod, brand = Product.load(products_root / slug), Brand.load(brand_path)
+            args = types.SimpleNamespace(script=data.get("writer", "template"),
+                steer=("Write distinct opening hooks that lead naturally into these existing body scenes:\n" + body if body else ""), gemini_key=None,
+                gemini_backup_key=None, local_url=None, local_model=None, local_key=None)
+            drafts = rf_cli._build_segment_variants(prod, brand, lang, args, n=max(count, 3))
+            hooks = []
+            for draft in drafts:
+                hook = next((s for s in draft if s.role == "hook"), None)
+                if hook:
+                    hooks.append({"voice": hook.vo, "on_screen": hook.overlay})
+                if len(hooks) >= count: break
+            return {"ok": True, "hooks": hooks}
+        except (FileNotFoundError, ValueError, GeminiError, LocalLLMError, HostedScriptError) as exc:
+            return {"ok": False, "error": str(exc)}, 400
+
+    @app.post("/brand/voice-sample")
+    def voice_sample():
+        data = request.get_json(silent=True) or {}
+        lang = data.get("lang", "hi")
+        if lang not in LANGS:
+            return {"ok": False, "error": "Choose hi or en."}, 400
+        try:
+            brand = Brand.load(brand_path)
+            cache = brand_path.parent / ".voice-preview-cache"
+            cache.mkdir(parents=True, exist_ok=True)
+            sentence = "नमस्ते, हमारे उत्पाद की खासियत जानिए।" if lang == "hi" else "Discover what makes our product special."
+            provider = data.get("provider", "edge")
+            voice_name = data.get("voice") or getattr(brand, f"voice_{lang}")
+            rate = data.get("rate") or getattr(brand, f"rate_{lang}")
+            digest = hashlib.sha256(f"{sentence}|{provider}|{voice_name}|{rate}".encode()).hexdigest()[:24]
+            filename = digest + ".mp3"
+            target = cache / filename
+            if not target.exists():
+                with tempfile.TemporaryDirectory(prefix="sample-", dir=cache) as temporary:
+                    clips = rf_voice.synthesize([sentence], lang, voice_name, rate, Path(temporary), backend=provider,
+                        gemini_voice=brand.gemini_voice, gemini_model=brand.gemini_tts_model,
+                        elevenlabs_voice=getattr(brand, f"elevenlabs_voice_{lang}"),
+                        elevenlabs_model=brand.elevenlabs_model)
+                    if not clips:
+                        raise TTSError("The voice provider returned no audio.")
+                    shutil.copyfile(clips[0].path, target)
+            return {"ok": True, "url": url_for("voice_sample_file", filename=filename)}
+        except (OSError, ValueError, TTSError) as exc:
+            return {"ok": False, "error": str(exc)}, 400
+
+    @app.get("/brand/voice-sample/<filename>")
+    def voice_sample_file(filename):
+        if not re.fullmatch(r"[a-f0-9]{24}\.mp3", filename):
+            return {"error": "Not found."}, 404
+        return send_from_directory(brand_path.parent / ".voice-preview-cache", filename)
+
     @app.post("/products/<slug>/build/delete")
     def output_delete(slug):
         out_dir = _safe_child_dir(out_root, slug)
@@ -1845,7 +1994,10 @@ def _form_photo_order(form, on_disk: set) -> list:
     positions = form.getlist("photo_pos")
     ranked = []
     for i, raw_name in enumerate(names):
-        name = secure_filename(raw_name)
+        name = raw_name
+        if (not name or Path(name).name != name or "/" in name or "\\" in name
+                or name in {".", ".."}):
+            continue
         if name not in on_disk:
             continue
         try:
@@ -1961,8 +2113,12 @@ def _save_brand_asset(brand_path: Path, current, key: str, label: str,
     if not upload or not upload.filename:
         return current or ""
 
-    name = secure_filename(upload.filename)
-    ext = Path(name).suffix.lower()
+    original = upload.filename.replace("\\", "/")
+    base = Path(original).name
+    ext = Path(original).suffix.lower()
+    stem = re.sub(r"\s+", "_", Path(base).stem, flags=re.UNICODE)
+    stem = re.sub(r"[^\w.()-]+", "_", stem, flags=re.UNICODE).strip(" .")
+    name = f"{stem or 'upload'}{ext}"
     if ext not in exts:
         raise ValueError(
             f"{label}: {ext or 'that file'} isn't a supported format. "
@@ -2017,9 +2173,9 @@ def _product_name_error(form) -> str:
 
 def _unsupported_uploads(files) -> list[str]:
     return [
-        secure_filename(f.filename) or "unnamed file"
+        (Path(f.filename.replace("\\", "/")).name or "unnamed file")
         for f in files if f and f.filename
-        and Path(secure_filename(f.filename)).suffix.lower() not in MEDIA_EXTS
+        and Path(f.filename.replace("\\", "/")).suffix.lower() not in MEDIA_EXTS
     ]
 
 
@@ -2031,7 +2187,7 @@ def _validate_uploads(files):
         for upload in files:
             if not upload or not upload.filename:
                 continue
-            path = Path(scratch) / secure_filename(upload.filename)
+            path = Path(scratch) / (Path(upload.filename.replace("\\", "/")).name or "upload")
             try:
                 upload.save(path)
                 if path.suffix.lower() in VIDEO_EXTS:
@@ -2057,10 +2213,10 @@ def _save_uploaded_photos(photo_dir: Path, files) -> None:
     for f in files:
         if not f or not f.filename:
             continue
-        ext = Path(secure_filename(f.filename)).suffix.lower()
+        ext = Path(f.filename.replace("\\", "/")).suffix.lower()
         # Callers validate the complete batch before making any changes.
         if ext not in MEDIA_EXTS:
-            raise ValueError(_upload_error([secure_filename(f.filename)]))
+            raise ValueError(_upload_error([Path(f.filename.replace("\\", "/")).name]))
         f.save(str(photo_dir / f"{next_n}{ext}"))
         next_n += 1
 

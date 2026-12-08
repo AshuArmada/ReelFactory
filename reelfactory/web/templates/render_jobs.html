@@ -18,7 +18,7 @@
       <a href="{{ url_for('index') }}" class="button">Create another reel</a>
       <form method="post" action="{{ url_for('render_jobs.start') }}">
         <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
-        <button type="submit" class="button primary">{{ icon("play", 16) }} Start waiting jobs</button>
+        <button type="submit" class="button {{ 'primary' if jobs|selectattr('status', 'equalto', 'queued')|list|length else '' }}">{{ icon("play", 16) }} Start waiting jobs</button>
       </form>
     </div>
   {% endif %}
@@ -31,11 +31,11 @@
 <div id="render-jobs">
 {% for job in jobs %}
 <article class="card" data-job="{{ job.id }}" style="margin-bottom: 20px; overflow-wrap: anywhere;">
-  <div class="row-between"><h2>{{ job.name }}</h2><strong data-field="status">{{ job.status }}</strong></div>
+  <div class="row-between"><h2>{{ job.name }}</h2><strong class="contact-index" data-field="status">{{ job.status|replace('_', ' ')|title }}</strong></div>
   <p data-field="phase" role="status">{{ job.phase }}</p>
   <p class="hint"><span data-field="completed">{{ job.completed }}</span> / {{ job.total }} videos this attempt ·
     Attempt <span data-field="attempt">{{ job.attempt }}</span> · <span data-field="elapsed_seconds">{{ job.elapsed_seconds }}</span>s recorded</p>
-  <p class="hint">Queued {{ job.created_at }}</p>
+  <p class="hint">Queued <time class="tabular" datetime="{{ job.created_at }}">{{ job.created_at }}</time></p>
   <p data-field="error" role="alert">{{ job.error }}</p>
   <div class="row" style="flex-wrap: wrap; gap: 10px;">
     <a class="button small" href="{{ url_for('render_jobs.recipe', id=job.id) }}">Download recipe</a>
@@ -58,7 +58,7 @@
   </div>
   <ul data-outputs>
   {% for output in job.outputs %}
-    <li data-output="{{ output }}"><a href="{{ url_for('output_file', slug=job.slug, filename=output.split('/', 1)[1]) }}">{{ output.split('/', 1)[1] }}</a>
+    <li data-output="{{ output }}"><a href="{{ url_for('output_file', slug=job.slug, filename=output.split('/', 1)[1]) }}">{{ output.split('/', 1)[1] }}</a> <button type="button" class="button small" data-reveal-output="{{ output }}">Reveal in Explorer</button>
       {% if output.endswith('.mp4') %} · <a href="{{ url_for('growth.page', video=output) }}">Schedule this reel</a>{% endif %}
     </li>
   {% endfor %}
