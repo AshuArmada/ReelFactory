@@ -203,7 +203,16 @@
       openScene(row, addVideo, true);
     }
   });
-  form.querySelectorAll('[data-add-video]').forEach(function (button) { button.hidden = false; });
+  function initSceneControls() {
+    form.querySelectorAll('[data-add-video]').forEach(function (button) { button.hidden = false; });
+    document.querySelectorAll('[data-edit-scenes]').forEach(function (button) { button.hidden = false; });
+    form.querySelectorAll('.segment-rows').forEach(function (list) {
+      if (list.dataset.sceneObserved === '1') return;
+      list.dataset.sceneObserved = '1';
+      new MutationObserver(refreshTimelines).observe(list, { childList: true });
+    });
+  }
+  initSceneControls();
   filter.addEventListener('change', fillGallery);
   if (member) member.addEventListener('change', function () {
     choose('');
@@ -229,12 +238,19 @@
     dialog.querySelector('[data-scene-overlay]').textContent = event.target.value;
   });
   form.addEventListener('change', refreshTimelines);
-  form.querySelectorAll('.segment-rows').forEach(function (list) {
-    new MutationObserver(refreshTimelines).observe(list, { childList: true });
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-edit-scenes]');
+    if (!button) return;
+    var stepBtn = form.querySelectorAll('.step-btn')[1];
+    if (stepBtn) stepBtn.click();
+    var firstRow = form.querySelector('.segment-row');
+    if (firstRow && window.ReelNav) {
+      window.ReelNav.land(firstRow, { focusSelector: 'textarea, input, button' });
+    }
   });
-  document.querySelectorAll('[data-edit-scenes]').forEach(function (button) {
-    button.hidden = false;
-    button.addEventListener('click', function () { form.querySelectorAll('.step-btn')[1].click(); });
+  document.addEventListener('reel:swapped', function () {
+    initSceneControls();
+    refreshTimelines();
   });
   dialog.querySelectorAll('[data-scene-cancel]').forEach(function (button) {
     button.addEventListener('click', function () { if (!busyScene()) dialog.close(); });
@@ -263,6 +279,7 @@
     pick.value = selected;
     activeRow.querySelector('textarea').value = dialog.querySelector('[data-scene-narration]').value;
     activeRow.querySelector('[name*="seg_overlay_"]').value = dialog.querySelector('[data-scene-caption]').value;
+    if (window.ReelGuard) window.ReelGuard.markDirty(form);
     pick.dispatchEvent(new Event('change', { bubbles: true }));
     dialog.close();
   });

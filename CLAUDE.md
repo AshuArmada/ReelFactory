@@ -47,6 +47,10 @@ python -m reelfactory photos products/sample-iron-shelf -q "steel shelving" --sh
 
 # render a video (the real integration test — needs ffmpeg + edge-tts/internet)
 python -m reelfactory build products/sample-iron-shelf --lang hi --preset ultrafast
+# ... add --whatsapp for a 720p export sized to stay under 16 MB
+
+# create many products from a spreadsheet (preview; nothing written without --write)
+python -m reelfactory import catalog.csv --write
 
 # local web UI
 python -m reelfactory serve                       # http://127.0.0.1:5000/
@@ -59,9 +63,10 @@ schedule_windows.bat   # registers the daily Task Scheduler run
 ```
 
 `--script template` (default) and `--tts edge` need no API key. `--script
-ai`/`local` and `--tts gemini` need `GEMINI_API_KEY` /
-a running local server respectively — see the README's "AI scripts and voice"
-section for exact setup. `--tts silent` renders without a real voiceover, for
+ai`/`local`/`inception` need `GEMINI_API_KEY` / a running local server /
+`INCEPTION_API_KEY` respectively; `--tts gemini` needs `GEMINI_API_KEY` and
+`--tts elevenlabs` needs `ELEVENLABS_API_KEY` — see the README's "AI scripts
+and voice" section for exact setup. `--tts silent` renders without a real voiceover, for
 testing the visuals without waiting on TTS. The `photos` command needs
 `PEXELS_API_KEY` and/or `PIXABAY_API_KEY` (both free). `.env.example` lists
 every key the tool reads; the real `.env` is gitignored.
@@ -75,12 +80,12 @@ product.yaml + photos  →  script writer  →  per-line TTS  →  ffmpeg (2 pas
 ```
 
 1. **Script writer** returns a `list[Segment]` (`role, vo, overlay` — defined
-   in `script.py`). Three interchangeable writers share this exact contract:
+   in `script.py`). Four interchangeable writers share this exact contract:
    `script.py` (offline template, default), `ai_script.py` (Gemini),
    `local_script.py` (any OpenAI-compatible local
-   server, e.g. Ollama). `product.script_override(lang)` — the `script_hi` /
-   `script_en` fields — always wins over all three and skips generation
-   entirely.
+   server, e.g. Ollama) and `hosted_script.py` (Inception, English only).
+   `product.script_override(lang)` — the `script_hi` / `script_en` fields —
+   always wins over all of them and skips generation entirely.
 
 2. **`voice.py`** synthesizes each `Segment.vo` as a *separate* audio clip
    (not one big TTS call), so the exact spoken duration of every line is
@@ -113,6 +118,18 @@ Four things in the render are easy to get wrong and are pinned by
 - **A little grain goes on last** (`GRAIN`). The text scrim is a smooth black
   gradient over half the frame, which is exactly what 8-bit video bands on.
 
+**WhatsApp-ready export** (`whatsapp_safe`, CLI `--whatsapp`, the build
+page's Video appearance checkbox) caps the short side at 720 px
+(`whatsapp_size`, applied by both `_render_variant` — so subtitles are laid
+out at the delivered size — and `render()`), uses 96k audio, raises CRF to at
+least 24, and adds `-maxrate`/`-bufsize` from `whatsapp_video_bitrate()`: a
+14.5 MB budget over the duration, clamped to 350–3000 kbit/s. The floor means
+a video past roughly five minutes can exceed 16 MB; `_render_variant` warns
+on that and on anything over 30 s (WhatsApp Status length) through
+`cli._warn`, which the web build collects via `args.warnings`. Outputs get a
+`_wa` filename suffix. `whatsapp_safe` is an `OPTIONAL_SETTINGS` entry, so
+schema-1 presets and recipes without it stay valid.
+
 `render.photo_notes()` turns photo dimensions into plain-language warnings
 about upscaling and cropping, from the same `OVERSAMPLE`/`MAX_ZOOM` constants
 pass one uses — so the advice cannot drift from what the renderer does. The
@@ -133,6 +150,16 @@ the complete segment list (role, narration, overlay, and selected photo).
 The saved-script library is rendered even while another draft is open; loading
 over a working draft requires confirmation. Product duplication carries the
 library with it because the whole product directory is copied.
+
+`POST /products/<slug>/tts-sample` auditions one line before any build
+(the **Listen** button on each scene row, hidden until JS runs). It goes
+through `voice.synthesize_line()`, a thin wrapper over `synthesize()` — the
+same backend switch a build uses, so what you hear is what gets rendered. The
+audio is cached in `<workspace>/.tts-sample-cache/` (bounded to 200 files),
+keyed by SHA-256 of the text, language, backend, the brand's current voice/
+model for that backend, rate and delivery: pressing Listen twice never bills
+a cloud voice twice, and changing the brand voice is a miss, not a stale hit.
+Input is validated before any synthesis; provider failures are a JSON 502.
 
 Output filenames go through `_free_path()`: a name already on disk gets
 `_2`, `_3`, … rather than being overwritten. Rebuilding after a tweak is
@@ -210,10 +237,11 @@ expensive way, mid-render or in a finished video. Checks must stay cheap
 (this runs on every dashboard load) and must never raise; the local-server
 one is a 0.35s TCP connect, not an HTTP request.
 
-### The three AI writers share one brief (`ad_prompt.py`)
+### The AI writers share one brief (`ad_prompt.py`)
 
-`ai_script.py` / `local_script.py` are thin, near-identical
-wrappers around a common prompt/validation core in `ad_prompt.py`:
+`ai_script.py` / `local_script.py` / `hosted_script.py` are thin,
+near-identical wrappers around a common prompt/validation core in
+`ad_prompt.py`:
 
 - `segment_plan()` decides which beats a *specific* video needs (hook,
   reveal, usp×N, proof, price, urgency, offer, cta) based on `intent` and
@@ -225,13 +253,14 @@ wrappers around a common prompt/validation core in `ad_prompt.py`:
   asked for).
 - `parse_segments()` / `validate_segments()` check the response matches the
   *same* plan, so prompt and validator can never drift apart.
-- `write_with_length_retry()` is the shared orchestrator all three writers
-  call: build the prompt, call the model, validate; if the draft badly
+- `write_with_length_retry()` is the shared orchestrator every AI writer
+  calls: build the prompt, call the model, validate; if the draft badly
   undershoots the word budget (a known failure mode of smaller local models),
   retry once with a sharper note before giving up.
 
-`gemini.py`, `local_llm.py` are the parallel *HTTP* layer per
-provider (retry on transient 5xx, key resolution). **API keys are never read
+`gemini.py`, `local_llm.py` (and `completion()` inside `hosted_script.py`)
+are the parallel *HTTP* layer per provider (retry on transient 5xx, key
+resolution). **API keys are never read
 from `brand.yaml`** — only from environment variables, a `.env` file next to
 it, or a `--*-key` flag — so a client's brand file can be shared/committed
 without leaking a key. Model *names* (not secrets) do live in `brand.yaml`.
@@ -250,8 +279,12 @@ this video is for (intent)" section for the user-facing explanation.
 ### Web UI (`reelfactory/web/`)
 
 `app.py` is a Flask app factory (`create_app(brand_path, products_root,
-out_root)`) — single-user, local-only, no auth, builds run synchronously in
-the request. It calls straight into `cli.py`'s `_build_segments` /
+out_root)`) — single-user, local-only, no login. **Build video** runs
+synchronously in the request; **Queue in background** hands the same reviewed
+input to `render_jobs.py` instead. The feature areas below the core editor are
+blueprints registered from `create_app()` (`api_settings`, `growth`,
+`render_jobs`, `ai_video`, `frame_editor`, `debugger`), each passed the
+roots it may touch rather than reading globals. It calls straight into `cli.py`'s `_build_segments` /
 `_build_segment_variants` / `build_one` rather than duplicating pipeline
 logic. Routes worth knowing:
 
@@ -288,12 +321,203 @@ JavaScript off:
 
 Templates (`templates/`) are plain Jinja with a hand-built design system
 (`static/style.css` — see its own header comment for the color/spacing
-rules) and vanilla JS (`static/app.js`) implementing generic `wizard()` and
+rules; page-specific sheets `api-settings.css`, `growth.css` and
+`scene-editor.css` use the same tokens). Templates carry no inline
+`style=""`: one-off spacing uses the small utility layer at the end of
+`style.css` (`mt-4`, `mb-5`, `align-start`, …), which is on the 4px scale and
+marked `!important` so it still wins the way the inline style it replaced
+did. Icons come from `_icons.html` at 16 or 18px and vanilla JS (`static/app.js`) implementing generic `wizard()` and
 `tabs()` progressive enhancements. Every multi-step form works with
 JavaScript off — steps/panels are just all visible at once, and the version
 picker in particular is a plain radio + form submit rather than a JS-driven
 swap, specifically so picking a version never risks re-generating (and thus
 changing) text the user already read and chose.
+
+### Background render queue (`render_jobs.py`, `web/render_jobs.py`)
+
+**Queue in background** turns a reviewed build into a job in a SQLite store
+(`<workspace>/render_jobs/workspace.sqlite3`, where the workspace is the
+folder holding `brand.yaml`). `enqueue()` copies every photo/clip and the
+brand assets into `render_jobs/snapshots/<id>/` and writes a `recipe.json`
+with the exact segments, per-scene photos, resolved template values and
+`render_settings()` — so editing the product, the look or the brand later
+cannot change a job that was already reviewed. Recipes never hold a
+credential or provider endpoint (`local_base_url` is dropped on purpose), and
+every asset is SHA-256 checked again before rendering.
+
+One worker per workspace renders serially, guarded by an OS file lock
+(`worker_lock`) that the OS releases if the process dies. Waiting jobs
+survive a restart; a job that was *running* when the server stopped is never
+retried implicitly — the user decides whether to retry it. The
+queue caps at 25 waiting/active jobs and 12 scripts per job. Retry writes new
+filenames so earlier output links in the history stay valid; delete removes a
+snapshot only when no other job (e.g. a "Render again" copy) still uses it.
+`drain()` processes the queue without a thread, which is what the tests use.
+
+`GET /renders/<id>/reopen` puts a job's exact recipe back into the build
+editor without writing anything: `web/render_jobs.recipe_form()` turns the
+recipe into the same fields a reviewed build posts (plain runs as
+`seg_*_<lang>`, picked versions as `ver<N>_seg_*` plus `build_versions`),
+and `app.extensions["open_build_editor"]` renders `build.html` through the
+normal `_posted_script_ctx` path. A missing product is a 404 and a damaged
+recipe a 400, both on the queue page; a photo deleted since queuing is named
+in a notice and that scene falls back to the default photo
+(`_shot_photos`), so the user re-picks before building.
+The web side also stores portable look/settings presets.
+
+### Claim guardrail (`fact_check.py`)
+
+`check_script(product, brand, segments, lang)` is a deterministic, offline,
+**advisory** check of the final words — it never blocks a build, because a
+true number may simply not be typed into the product yet. It flags:
+
+- **ungrounded** money (`₹`, `Rs`, `रुपये`, `lakh`…), percentages and
+  number-with-unit claims (kg, cm, year, साल, किलो…) whose number is not in
+  the product/brand facts *in the same unit family* — a "3 days" delivery
+  fact must not vouch for a "3 year" warranty. A bare number in the facts
+  (no unit after it) grounds any claim. Claims written as words ("two
+  years") are not detected; it reports what it can verify, nothing more.
+- **avoid** phrases appearing in narration or on-screen text;
+- **must_say** phrases missing from the combined script (`must_say_hi` wins
+  for Hindi, as in `Product.lines`).
+
+`grounded_facts()` decides what counts as a fact: product fact fields (not
+`script_*`/`overlay_*`, which would ground everything they contain), member
+facts for collections, and brand contact/identity fields only — never voice,
+model, URL or key settings. `claims_manifest()` wraps the per-run results
+with those facts for storage.
+
+Where it shows up: every `_preview()` dict carries `facts`, so the build
+page renders the warnings server-side (JS off included);
+`POST /products/<slug>/fact-check` returns the same JSON for one language's
+posted rows (read with `preserve_edits`, so scene numbers match the page) and
+`build-rail.js` refreshes the list as lines change. `RenderQueue.enqueue`
+writes `claims_manifest.json` into the snapshot *before* the asset
+checksums, so it is verified like the media; `_render_variant` writes a
+`<video>.claims.json` sidecar beside each final (non-preview) video. The
+sidecar is deliberately not in `build_one`'s returned list —
+`_result_ctx` treats every non-MP4 there as a caption — and a failure to
+write it never fails a finished render.
+
+Each run in that sidecar also carries a `creative` dict — `template`,
+`writer`, `lang`, `aspect`, `variant_tag`, `whatsapp_safe` — filtered by
+`fact_check.clean_creative()` to known keys and short plain labels. The
+queue records the reviewing writer per run (`run["writer"]`) and passes it to
+`build_one(writer=...)`, because the worker itself always runs with
+`script="template"` over fixed text.
+
+### Catalog import (`importer.py`)
+
+`parse_catalog(text, existing_slugs)` reads a CSV/TSV (delimiter from the
+header line, headers lower-cased with spaces/dashes as `_`, a BOM tolerated)
+into `CatalogRow`s and touches nothing on disk. Columns map straight onto
+`Product` fields; `usp_*`, `must_say` and `avoid` split on `|` or line breaks,
+and `spec:<label>` columns become `specs`. An unknown or repeated column is a
+whole-file `ValueError`; row problems (unsafe slug, missing name, bad
+intent/cta/template, duplicate in the file, slug already on disk) are listed
+per row. Every row's final check is `Product.check_fields()` — the field
+validation `Product.load` itself now calls, split out so a folder with no
+photos yet can be judged. `write_products()` is all-or-nothing: any invalid
+row or pre-existing folder stops it before writing, and a failure part way
+removes only the folders that call created.
+
+CLI `import FILE [--write]` exits 1 if any row has a problem. The web page
+(`/products/import`, linked from the dashboard) previews first; the confirm
+form carries only a SHA-256 token naming the previewed text, staged in
+`<workspace>/.import-staging/` (≤20 files, a day), plus the expected slugs. A
+changed catalog, a new collision, or an unknown token is refused (409/400),
+never written. Imported products have empty `photos/`, so they show on the
+dashboard as needing photos until some are added.
+
+### Collections (`collections.py`)
+
+A collection is a product folder built from several products, for one reel
+that features them together. `create_draft()` copies the selected media into
+the new folder with collision-proof names and writes a `collection_members`
+snapshot per product (facts plus only the *fresh* photo observations for the
+media actually picked — a combined summary might describe excluded photos).
+`render_photos()` / `scene_photos()` resolve each edited scene's picture by
+product identity rather than position, so reordering or rewriting scenes
+cannot put one product's photo under another product's line.
+
+Do not run Python scripts with `reelfactory/` itself as the working
+directory: `collections.py` then shadows the standard library's
+`collections` module and imports fail far from the cause.
+
+### AI clips and frame edits (`ai_video.py`, `frame_editor.py`)
+
+Both produce *new* scene media in the product's `photos/` folder; originals
+and scripts are never modified, and nothing is used until the user picks it
+in the scene editor.
+
+- `ai_video.py` creates ElevenLabs video clips and, with no API key at all,
+  animates an image the user made in Gemini Apps locally with FFmpeg
+  (`animate_image`). Creation is **never retried automatically** — a lost
+  response may still be billed — so the web side keys requests by a client
+  token and a repeated token returns the same job. Jobs live in
+  `<workspace>/ai_video/`.
+- `frame_editor.py` reads and replaces individual decoded frames with local
+  FFmpeg (`MAX_PATCHES`, `MAX_IMAGE_BYTES` bound the work) and saves the
+  result as a fresh `frames-<uuid>.mp4`, rechecking the source after encoding.
+
+### Growth workflow (`growth.py`, `research.py`, `social.py`)
+
+The Growth page runs research → brief → scheduled post → observed
+performance. `research.py` finds sources (free news headlines, or Tavily web
+search with a key); `social.py` is the Postiz public-API adapter (no network
+at import time); `growth.py` owns the durable state in a SQLite `Store`
+(`<workspace>/growth/`), the same small record store `render_jobs.py` reuses.
+
+The posting state machine is deliberately pessimistic: a draft records the
+finished video's SHA-256, `submit()` refuses if the file changed since review,
+and state is persisted *before* the non-idempotent schedule call — a crash or
+timeout there leaves the post `uncertain` for manual reconciliation
+(`sync()`), never an automatic second POST. `insights()` compares published
+posts within a channel descriptively and never claims an "optimal" time.
+
+`create_draft()` copies a `creative` dict (`template`, `writer`,
+`variant_tag`, `lang`) from the video's `.claims.json` sidecar onto the post
+(`creative_for()`; missing, oversized or malformed means `{}`, never an
+error). `creative_leads()` adds to an insight which tagged value per
+dimension had the highest *average* latest views — only when at least two
+tagged posts show two different values, ties dropped — and the brief says it
+describes past posts, not cause. Post cards show the tags as a quiet
+`growth-chip` (`creative_label()`, e.g. `bold · gemini · _v2`).
+
+### Local safety and diagnostics (`web/security.py`, `web/diagnostics.py`, `web/debugger.py`, `telemetry.py`)
+
+- **`web/security.py`** only answers to `localhost` / `127.0.0.1` / `[::1]`
+  (private LAN addresses only with `REELFACTORY_ALLOW_LAN=1`), rejects
+  cross-site and foreign-`Origin` writes, and requires a per-session CSRF
+  token on every non-GET request — forms post it as `_csrf_token` (from the
+  `request_token()` Jinja global), scripts send `X-CSRF-Token`. A new form
+  without the hidden field fails with "The page has expired". Uploads cap at
+  256 MB.
+- **`web/diagnostics.py`** gives every request a 16-character id and writes
+  failures to a rotating `<workspace>/logs/reelfactory.log` (2 MB × 5). The
+  formatter redacts any value whose env/`.env` name looks like a key, token,
+  secret or password, plus bearer tokens and key-shaped strings.
+- **`telemetry.py`** is a `ContextVar` sink: `event()`, `stage()` and the
+  `@traced` decorator emit labels and timings from deep in the pipeline
+  without knowing about Flask. A failing sink is swallowed — observability
+  must never turn a good render into a failure. Pass labels and counts, never
+  provider payloads.
+- **`web/debugger.py`** (`/debug`) is a read-only, bounded view of those
+  events (100 requests, 200 events each), redacted with the same formatter.
+  It never executes code or shows stack locals.
+
+### API settings (`web/api_settings.py`)
+
+`/settings/apis` edits provider keys and model names in one place. Keys, and
+any setting named in upper case (`INCEPTION_MODEL`, `POSTIZ_BASE_URL`, …), are
+written atomically to the project's `.env` (never `brand.yaml`, matching the
+rule above); lower-case settings such as `gemini_script_model` go to
+`brand.yaml`. Saved key values are never
+rendered back into HTML — the page shows only whether a key is set, and
+whether it comes from an environment variable outside the app. URLs must be
+HTTPS (HTTP only for a local server) with no embedded credentials or query.
+**Test connection** makes one read-only request per provider (a model,
+voice or integration list).
 
 ### Optional scheduling layer (`calendar.py`, `runner.py`, `publish.py`)
 
@@ -315,8 +539,13 @@ through `publish.get(platform)`, which returns a `Publisher` — `dryrun` and
   if it should be user-editable from the web UI, add it to the relevant
   field list in `web/app.py` and the corresponding template.
 - If a new field should reach the AI writers, thread it through
-  `ad_prompt.build_prompt()`'s prompt text — the three writers don't need
+  `ad_prompt.build_prompt()`'s prompt text — the writers don't need
   individual changes, they share this one function.
+- Anything that crosses into a saved recipe, a log line or a telemetry event
+  must be free of credentials and provider URLs: recipes are reviewed and
+  portable, logs are shared when asking for help.
+- New POST forms need `<input type="hidden" name="_csrf_token" value="{{
+  request_token() }}">`, or `web/security.py` rejects them.
 - Any new script "beat"/role needs a matching entry in `subtitles.py`'s
   `ROLE_STYLE` map, or it silently renders in the default body style.
 - `config.read_yaml` converts YAML syntax errors into `ValueError`. Both

@@ -139,6 +139,27 @@ def synthesize(
     return clips
 
 
+MEDIA_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav"}
+
+
+def synthesize_line(text: str, lang: str, voice: str, rate: str, outdir: Path,
+                    backend: str = "edge", **options) -> Clip:
+    """Speak one line through the same backends as a full build.
+
+    Used to audition a voice before a render: it goes through `synthesize`
+    itself rather than a second copy of any backend, so what you hear is what
+    the build will produce for that line. `options` are `synthesize`'s
+    keyword-only provider settings (gemini_voice, elevenlabs_voice, delivery…).
+    The returned clip's suffix maps to a content type through MEDIA_TYPES.
+    """
+    if not isinstance(text, str) or not text.strip():
+        raise TTSError("There is nothing to say on this line yet.")
+    clips = synthesize([text.strip()], lang, voice, rate, outdir, backend, **options)
+    if not clips:
+        raise TTSError("The voice provider returned no audio.")
+    return clips[0]
+
+
 @telemetry.traced('Assemble narration track')
 def concat(clips, outfile: Path, pause=PAUSE) -> Path:
     """Join clips into one WAV with a short pause between each.

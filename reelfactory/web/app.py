@@ -50,6 +50,8 @@ from ..storage import file_lock, atomic_text
 from ..stock import StockError
 from ..voice import TTSError
 from .. import voice as rf_voice
+from .. import fact_check
+from .. import importer
 from .diagnostics import configure_diagnostics, record_failure
 from .preview_cache import PreviewCache
 
@@ -58,6 +60,11 @@ LANGS = list(copywriter.LANGS)
 # a closed list -- "custom" is the neutral body style, used for hand-added lines.
 SEGMENT_ROLES = list(ALL_ROLES) + ["custom"]
 VARIANT_COUNT = 3
+# Edge speaking-pace choices on the Review step; "" means the brand's own rate.
+VOICE_RATES = ("", "-10%", "+0%", "+6%")
+# Voice audition: one line, never a whole script, and a bounded disk cache.
+TTS_SAMPLE_MAX_CHARS = 600
+TTS_SAMPLE_CACHE_FILES = 200
 # One screenful of stock results. Enough to choose from without a wall of
 # thumbnails, and small enough that both free API tiers stay comfortable.
 STOCK_COUNT = 24
@@ -159,7 +166,12 @@ def _not_found_page(message: str):
 
 
 def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
-    app = Flask(__name__)
+    bundle_web = Path(__file__).resolve().parent
+    app = Flask(
+        __name__,
+        template_folder=str(bundle_web / "templates"),
+        static_folder=str(bundle_web / "static"),
+    )
     explicit_secret = os.environ.get("REELFACTORY_SECRET_KEY")
     if explicit_secret:
         app.secret_key = explicit_secret
@@ -176,6 +188,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                 raise ValueError("invalid key")
         except (OSError, ValueError):
             app.secret_key = secrets.token_hex(32)
+    app.config["PRODUCTS_ROOT"] = products_root
     configure_diagnostics(app, brand_path.parent)
     from .security import configure as configure_security
     configure_security(app)
@@ -239,6 +252,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             visual_effects=(form.get("visual_effects", "none") if form else "none"),
             effect_strength=(form.get("effect_strength", "0.7") if form else "0.7"),
             no_music=(form.get("no_music") == "on") if form else False,
+            whatsapp_safe=(form.get("whatsapp_safe") == "on") if form else False,
         )
 
         if chosen["script"] not in rf_cli.SCRIPT_CHOICES:
@@ -488,6 +502,69 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         write_yaml(prod_dir / "product.yaml", data)
         _save_uploaded_photos(prod_dir / "photos", uploads)
         return redirect(url_for("product_edit", slug=slug))
+
+    # ------------------------------------------------------- catalog import
+
+    import_staging = brand_path.parent / ".import-staging"
+
+    def _import_page(text: str = "", rows=None, token: str = "", error: str = "", status: int = 200):
+        valid = [r for r in rows or [] if r.ok]
+        return render_template(
+            "product_import.html", text=text, rows=rows, token=token, error=error,
+            valid=valid, invalid=[r for r in rows or [] if not r.ok],
+            columns=importer.TEXT_FIELDS + importer.LIST_FIELDS,
+        ), status
+
+    @app.get("/products/import")
+    def product_import():
+        return _import_page()[0]
+
+    @app.post("/products/import")
+    def product_import_preview():
+        upload = request.files.get("catalog")
+        text = request.form.get("catalog_text", "")
+        if upload and upload.filename:
+            if Path(upload.filename).suffix.lower() not in {".csv", ".tsv", ".txt"}:
+                return _import_page(text, error="Choose a .csv or .tsv file.", status=400)
+            raw = upload.read(importer.MAX_BYTES + 1)
+            if len(raw) > importer.MAX_BYTES:
+                return _import_page(error="Catalogs are limited to 1 MB. Split the file and import it in parts.", status=400)
+            try:
+                text = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                return _import_page(error="This file is not UTF-8 text. Save it as “CSV UTF-8” and try again.", status=400)
+        try:
+            rows = importer.parse_catalog(text, importer.existing_slugs(products_root))
+        except ValueError as exc:
+            return _import_page(text, error=str(exc), status=400)
+        # The confirm step re-reads these exact bytes, named by their hash, so
+        # what gets created is what was previewed -- not a re-posted copy that
+        # a form field limit or a browser could have altered on the way.
+        token = _stage_catalog(import_staging, text) if all(r.ok for r in rows) else ""
+        return _import_page(text, rows, token)[0]
+
+    @app.post("/products/import/create")
+    def product_import_create():
+        token = request.form.get("token", "")
+        expected = request.form.getlist("expect_slug")
+        text = _staged_catalog(import_staging, token)
+        if text is None:
+            return _import_page(error="This preview has expired. Load the catalog again.", status=400)
+        try:
+            rows = importer.parse_catalog(text, importer.existing_slugs(products_root))
+        except ValueError as exc:
+            return _import_page(text, error=str(exc), status=400)
+        if not all(r.ok for r in rows) or [r.slug for r in rows] != expected:
+            return _import_page(text, rows, "", error="Something changed since the preview (a product with one of "
+                                "these names may have been created). Review the rows below and load the catalog again.",
+                                status=409)
+        try:
+            created = importer.write_products(rows, products_root)
+        except (ValueError, OSError) as exc:
+            return _import_page(text, rows, "", error=str(exc), status=409)
+        (import_staging / f"{token}.csv").unlink(missing_ok=True)
+        return redirect(url_for("index", notice=f"Created {len(created)} product{'s' if len(created) != 1 else ''}. "
+                                "Add photos to each one before building a reel."))
 
     @app.get("/products/<slug>/edit")
     def product_edit(slug):
@@ -971,11 +1048,13 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                         raise ValueError("Choose a valid script version.")
                     segments, photos = _form_rows(request.form, lang, prefix=f"ver{idx}_")
                     runs.append(dict(lang=lang, segments=[asdict(s) for s in segments or []],
-                                     photos=photos or [], variant_tag=f"_v{int(idx) + 1}"))
+                                     photos=photos or [], variant_tag=f"_v{int(idx) + 1}",
+                                     writer=args.script))
             else:
                 for lang in dict.fromkeys(request.form.getlist("lang") or ["hi"]):
                     segments, photos = _form_rows(request.form, lang)
-                    runs.append(dict(lang=lang, segments=[asdict(s) for s in segments or []], photos=photos or []))
+                    runs.append(dict(lang=lang, segments=[asdict(s) for s in segments or []], photos=photos or [],
+                                     writer=args.script))
             queue = app.extensions["render_queue"]
             queue.enqueue(prod, brand, args, request.form.getlist("aspect") or ["9:16"], runs)
             queue.start()
@@ -984,7 +1063,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         except (ValueError, OSError) as exc:
             return render_template("build.html", **_build_page_ctx(slug, request.form),
                                    **_posted_script_ctx(prod, brand, request.form),
-                                   start_step=2, error=str(exc)), 400
+                                   start_step=2, queue_error=str(exc)), 400
 
     @app.post("/products/<slug>/build")
     @product_transaction
@@ -1053,7 +1132,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                 error = str(exc)
             return render_template(
                 "build.html", **_build_page_ctx(slug, request.form), error=error,
-                **state,
+                **state, build_warnings=args.warnings,
                 # Every variant of the same product+lang shares one caption
                 # file (its text never depends on which script was used), so
                 # a multi-video build "writes" it several times over --
@@ -1091,7 +1170,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         # Rendering filters empty lines, but that must not discard editor state.
         return render_template(
             "build.html", **_build_page_ctx(slug, request.form),
-            **state,
+            **state, build_warnings=args.warnings,
             error=error, **_result_ctx(out_root, slug, written),
         )
 
@@ -1345,7 +1424,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                     error = "Could not save the scripts. Your draft is still here. Check folder permissions or free disk space, then try again."
             return render_template("build.html", **_build_page_ctx(slug, request.form),
                                    **_posted_script_ctx(prod, brand, request.form), start_step=1,
-                                   error=error, script_saved=name if not error else None)
+                                   save_error=error, script_saved=name if not error else None)
 
         error = None
         if not name:
@@ -1369,7 +1448,10 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         return render_template(
             "build.html", **_build_page_ctx(slug, request.form),
             **(_posted_script_ctx(prod, brand, request.form) if error else _preview_ctx(previews, request.form)),
-            start_step=1, error=error, script_saved=(name if not error else None),
+            start_step=1,
+            error=(None if previews else error),
+            save_error=(error if previews else None),
+            script_saved=(name if not error else None),
         )
 
     @app.post("/products/<slug>/script/load")
@@ -1410,7 +1492,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         restored["steer"] = entry.get("instructions", "")
         return render_template(
             "build.html", **_build_page_ctx(slug, restored),
-            **_preview_ctx(previews, restored),
+            **_preview_ctx(previews, restored), start_step=1,
         )
 
     @app.post("/products/<slug>/script/clear")
@@ -1460,7 +1542,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         return render_template(
             "build.html", **_build_page_ctx(slug, request.form), **state,
             start_step=1, saved_scripts_open=True, script_deleted=bool(deleted) and not clear_all,
-            scripts_cleared=bool(deleted) and clear_all, error=error,
+            scripts_cleared=bool(deleted) and clear_all, saved_error=error,
         )
 
     @app.get("/out/<slug>/<path:filename>")
@@ -1524,7 +1606,8 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                 prod = Product.load(prod_dir)
                 segments_by_lang = {lang: copywriter.build(prod, brand, lang) for lang in langs}
                 photos = [p.name for p in prod.photos]
-                runs = [dict(lang=lang, segments=[asdict(s) for s in segments_by_lang[lang]], photos=photos[:len(segments_by_lang[lang])]) for lang in langs]
+                runs = [dict(lang=lang, segments=[asdict(s) for s in segments_by_lang[lang]], photos=photos[:len(segments_by_lang[lang])],
+                             writer="template") for lang in langs]
                 queue.enqueue(prod, brand, args, ["9:16"], runs)
                 queued.append(slug)
             except (ValueError, OSError) as exc:
@@ -1595,6 +1678,88 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             return {"error": "Not found."}, 404
         return send_from_directory(brand_path.parent / ".voice-preview-cache", filename)
 
+
+    # ------------------------------------------------------ voice audition
+
+    @app.post("/products/<slug>/tts-sample")
+    def tts_sample(slug):
+        """Speak one script line with the chosen voice settings, before a build.
+
+        Cached by everything that changes the audio, so pressing Listen again
+        (or on an unchanged line) never bills a cloud voice twice."""
+        if _safe_product_dir(products_root, slug) is None or not (products_root / slug / "product.yaml").is_file():
+            return {"ok": False, "error": "No such product."}, 404
+        data = request.get_json(silent=True) if request.is_json else None
+        data = data if isinstance(data, dict) else request.form
+        text = str(data.get("text") or "").strip()
+        lang = str(data.get("lang") or "")
+        backend = str(data.get("tts") or "")
+        rate = str(data.get("voice_rate") or "")
+        delivery = str(data.get("voice_delivery") or "").strip()
+        if not 1 <= len(text) <= TTS_SAMPLE_MAX_CHARS:
+            return {"ok": False, "error": f"Write a line of 1 to {TTS_SAMPLE_MAX_CHARS} characters to listen to."}, 400
+        if lang not in LANGS:
+            return {"ok": False, "error": "Choose a valid language."}, 400
+        if backend not in rf_cli.TTS_CHOICES:
+            return {"ok": False, "error": "Choose a valid voice."}, 400
+        if rate not in VOICE_RATES:
+            return {"ok": False, "error": "Choose a valid speaking pace."}, 400
+        if len(delivery) > 1500:
+            return {"ok": False, "error": "Keep voice delivery instructions under 1500 characters."}, 400
+        try:
+            brand = Brand.load(brand_path)
+        except (ValueError, OSError) as exc:
+            return {"ok": False, "error": str(exc)}, 400
+        try:
+            path = _tts_sample(brand, brand_path.parent / ".tts-sample-cache", text, lang, backend,
+                               rate, delivery)
+        except TTSError as exc:
+            record_failure(exc)
+            return {"ok": False, "error": str(exc)}, 502
+        except OSError as exc:
+            record_failure(exc)
+            return {"ok": False, "error": "Could not save the voice sample. Check disk space."}, 500
+        response = send_from_directory(path.parent, path.name, mimetype=rf_voice.MEDIA_TYPES[path.suffix],
+                                       max_age=0, conditional=False)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    # ------------------------------------------------------ fact guardrail
+
+    @app.post("/products/<slug>/fact-check")
+    def script_fact_check(slug):
+        """Advisory claim check for the script rows of one language, as JSON.
+
+        The build page posts only that language's seg_* fields; rows are read
+        with preserve_edits so issue scene numbers match the rows on screen."""
+        if _safe_product_dir(products_root, slug) is None:
+            return {"error": "No such product."}, 404
+        lang = request.form.get("lang", "")
+        if lang not in LANGS:
+            return {"error": "Choose a valid language."}, 400
+        try:
+            prod = Product.load(products_root / slug)
+            brand = Brand.load(brand_path)
+        except FileNotFoundError:
+            return {"error": "No such product."}, 404
+        except (ValueError, OSError) as exc:
+            return {"error": str(exc)}, 400
+        segments, _photos = _form_rows(request.form, lang, preserve_edits=True)
+        return fact_check.check_script(prod, brand, segments or [], lang)
+
+    # ------------------------------------------- reopen a queued render's inputs
+
+    def open_build_editor(slug, form, **extra):
+        """Render the build editor from posted-style fields without saving
+        anything: used to reopen a render job's exact recipe. product.yaml is
+        only read."""
+        prod = Product.load(products_root / slug)
+        brand = Brand.load(brand_path)
+        return render_template("build.html", **_build_page_ctx(slug, form),
+                               **_posted_script_ctx(prod, brand, form), start_step=1, **extra)
+
+    app.extensions["open_build_editor"] = open_build_editor
+
     @app.post("/products/<slug>/build/delete")
     def output_delete(slug):
         out_dir = _safe_child_dir(out_root, slug)
@@ -1658,16 +1823,92 @@ def _render_args(form, brand):
             raise ValueError(f"Choose a valid {key} option.")
     return types.SimpleNamespace(
         tts=form.get("tts", brand.default_tts),
-        voice_rate=form.get("voice_rate", "") if form.get("voice_rate", "") in ("", "-10%", "+0%", "+6%") else "",
+        voice_rate=form.get("voice_rate", "") if form.get("voice_rate", "") in VOICE_RATES else "",
         voice_delivery=form.get("voice_delivery", brand.voice_delivery).strip()[:1500],
         preset=form.get("preset", "medium"), no_music=form.get("no_music") == "on",
+        whatsapp_safe=form.get("whatsapp_safe") == "on",
         script=_selected_script_writer(form), steer=form.get("steer", ""),
         template=form.get("template") or None,
         visual_effects=form.get("visual_effects", "none"),
         effect_strength=rf_effects.parse_strength(form.get("effect_strength", "0.7")),
         gemini_key=None, gemini_backup_key=None, local_url=None, local_model=None, local_key=None,
-        keep_temp=False,
+        keep_temp=False, warnings=[],
     )
+
+
+def _tts_sample(brand: Brand, cache: Path, text: str, lang: str, backend: str,
+                rate: str, delivery: str) -> Path:
+    """The cached audio for one line, synthesising it only on a cache miss.
+
+    The key covers every input that changes the sound -- including the voice
+    and model the brand currently names for this backend, so changing the
+    brand's voice is a miss, not a stale hit. No key or URL goes into it."""
+    rate = rate or brand.rate(lang)
+    delivery = delivery or brand.voice_delivery or rf_voice.DEFAULT_DELIVERY
+    identity = {
+        "edge": [brand.voice(lang)],
+        "gemini": [brand.gemini_voice, brand.gemini_tts_model],
+        "elevenlabs": [getattr(brand, f"elevenlabs_voice_{lang}", ""), brand.elevenlabs_model],
+    }.get(backend, [])
+    digest = hashlib.sha256(json.dumps(
+        [text, lang, backend, identity, rate, delivery], ensure_ascii=False).encode("utf-8")).hexdigest()
+    cache.mkdir(parents=True, exist_ok=True)
+    for suffix in rf_voice.MEDIA_TYPES:
+        hit = cache / (digest + suffix)
+        if hit.is_file() and hit.stat().st_size:
+            return hit
+    with tempfile.TemporaryDirectory(prefix=".sample-", dir=cache) as temporary:
+        clip = rf_voice.synthesize_line(
+            text, lang, brand.voice(lang), rate, Path(temporary), backend,
+            gemini_voice=brand.gemini_voice, gemini_model=brand.gemini_tts_model,
+            elevenlabs_voice=getattr(brand, f"elevenlabs_voice_{lang}", ""),
+            elevenlabs_model=brand.elevenlabs_model, delivery=delivery,
+        )
+        suffix = clip.path.suffix.lower()
+        if suffix not in rf_voice.MEDIA_TYPES:
+            raise TTSError(f"The voice provider returned an unsupported audio type ({suffix or 'none'}).")
+        target = cache / (digest + suffix)
+        os.replace(clip.path, target)
+    _prune_samples(cache)
+    return target
+
+
+def _prune_samples(cache: Path, keep: int = TTS_SAMPLE_CACHE_FILES) -> None:
+    files = sorted((p for p in cache.iterdir() if p.is_file() and p.suffix in rf_voice.MEDIA_TYPES),
+                   key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in files[keep:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass  # still being streamed on Windows; the next prune gets it
+
+
+def _stage_catalog(folder: Path, text: str) -> str:
+    """Keep a previewed catalog under its SHA-256 until it is confirmed.
+    Old previews are pruned (a day, and never more than 20 kept)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    data = text.encode("utf-8")
+    token = hashlib.sha256(data).hexdigest()
+    # Bytes, not text mode: newline translation would change the hash.
+    temp = folder / f".{token}.{secrets.token_hex(4)}.tmp"
+    temp.write_bytes(data)
+    os.replace(temp, folder / f"{token}.csv")
+    staged = sorted(folder.glob("*.csv"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for i, old in enumerate(staged):
+        if i >= 20 or time.time() - old.stat().st_mtime > 86400:
+            old.unlink(missing_ok=True)
+    return token
+
+
+def _staged_catalog(folder: Path, token: str):
+    if not re.fullmatch(r"[0-9a-f]{64}", token or ""):
+        return None
+    path = folder / f"{token}.csv"
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text if hashlib.sha256(text.encode("utf-8")).hexdigest() == token else None
 
 
 def _try_load_brand(brand_path: Path):
@@ -1950,10 +2191,14 @@ def _rows(prod: Product, segments, photo_names=None):
 
 
 def _preview(prod: Product, brand: Brand, lang: str, segments, photo_names=None) -> dict:
+    rows = _rows(prod, segments, photo_names)
     return {
         "lang": lang,
-        "segments": _rows(prod, segments, photo_names),
+        "segments": rows,
         "caption": copywriter.caption(prod, brand, lang),
+        # Advisory only: shown beside the script (also with JavaScript off),
+        # never a reason to refuse a build.
+        "facts": fact_check.check_script(prod, brand, rows, lang),
     }
 
 

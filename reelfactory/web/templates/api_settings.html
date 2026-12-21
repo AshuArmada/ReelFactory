@@ -7,7 +7,7 @@
 
 {% macro mark(card, large=false) %}
 <span class="api-provider-mark api-mark-{{ card.key }} {{ 'api-mark-large' if large else '' }}" aria-hidden="true">
-<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
 {% if card.key == 'gemini' %}<path d="M12 3 14 10l7 2-7 2-2 7-2-7-7-2 7-2z"/>
 {% elif card.key == 'inception' %}<path d="M7 4v16M17 4v16M7 12h10"/><circle cx="12" cy="12" r="8"/>
 {% elif card.key == 'local' %}<path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 6l-4 12"/>
@@ -65,7 +65,7 @@
         </a>
         {% endfor %}
       </nav>
-      <div class="api-sidebar-note"><strong>Provider settings</strong><p>Your saved settings are used for new scripts, voiceovers and photo searches.</p></div>
+      <div class="api-sidebar-note"><strong>Where these are saved</strong><p>Keys go in this project’s .env file and model names in brand.yaml, so the brand file can be shared without a key in it.</p></div>
     </aside>
     <div class="api-editor">
       <div data-api-notice tabindex="-1" {% if not error and not saved_title %}hidden{% endif %}

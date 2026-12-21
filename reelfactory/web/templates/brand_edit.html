@@ -23,22 +23,22 @@
     <div class="row-between">
       <strong>{{ a.label }}</strong>
       {% if a.value and a.exists %}
-        <span class="chip">{{ icon("check", 13) }} {{ a.value }}</span>
+        <span class="chip">{{ icon("check", 16) }} {{ a.value }}</span>
       {% elif a.value %}
-        <span class="chip" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-wash);">
-          {{ icon("alert", 13) }} {{ a.value }} is missing
+        <span class="chip chip-warn">
+          {{ icon("alert", 16) }} {{ a.value }} is missing
         </span>
       {% else %}
         <span class="chip muted">none set</span>
       {% endif %}
     </div>
-    <p class="hint" style="margin: var(--space-2) 0;">{{ a.hint }}</p>
+    <p class="hint my-2">{{ a.hint }}</p>
     {% if a.value and a.exists and not a.previewable %}
       <p class="hint">This file can be used when rendering. Upload it here to enable its browser preview.</p>
     {% elif a.key == 'logo' and a.value and a.exists %}
       <img class="asset-preview" src="{{ url_for('brand_asset', key='logo') }}" alt="Current logo">
     {% elif a.key == 'music' and a.value and a.exists %}
-      <audio controls preload="none" src="{{ url_for('brand_asset', key='music') }}" style="width: 100%;"></audio>
+      <audio controls preload="none" src="{{ url_for('brand_asset', key='music') }}" class="w-full"></audio>
     {% endif %}
     <label>{{ "Replace it" if a.value else "Choose a file" }}
       <input type="file" name="{{ a.key }}_file"
@@ -75,8 +75,9 @@
 </div>
 {% endmacro %}
 
+<div id="brand-notices" {% if request.args.get('saved') %}data-draft-saved{% endif %}>
 {% if error %}
-  <div class="notice warn" role="alert" style="margin-bottom: var(--space-5);">
+  <div class="notice warn mb-5" role="alert">
     {{ icon("alert", 18) }}
     <div class="notice-body">{{ error }}</div>
   </div>
@@ -84,8 +85,11 @@
 {% if request.args.get('saved') %}
   <div class="notice" role="status">Brand settings saved.</div>
 {% endif %}
+</div>
 
-<form method="post" enctype="multipart/form-data" class="tabbed stack-lg settings-layout" data-start-tab="{{ request.form.get('_ui_tab', request.args.get('tab', '0')) }}">
+<form method="post" enctype="multipart/form-data" class="tabbed stack-lg settings-layout" id="brand-form"
+      data-enhance data-swap="#brand-notices, #brand-form" data-mark-clean
+      data-start-tab="{{ request.form.get('_ui_tab', request.args.get('tab', '0')) }}">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
 
   <div class="tabs" role="tablist" aria-label="Brand settings sections">
@@ -98,9 +102,18 @@
   <!-- ============================================== panel 1 — identity -->
   <section class="tab-panel stack identity-grid" role="tabpanel" id="panel-1" aria-labelledby="tab-1">
     <p class="hint">{{ panels[0][2] }}</p>
+    {#  Phone numbers get the phone keypad. The website gets the URL keyboard
+        through inputmode rather than type="url": the browser rejects a bare
+        "myshop.in" in a url field, and on a hidden tab that blocks Save with
+        no visible message. The server already accepts what is typed. #}
+    {% set input_types = {'phone': 'tel', 'whatsapp': 'tel'} %}
+    {% set input_modes = {'website': 'url', 'established': 'numeric'} %}
+    {% set autocompletes = {'name': 'organization', 'city': 'address-level2', 'phone': 'tel', 'whatsapp': 'tel', 'website': 'url', 'address': 'street-address'} %}
     {% for key, label in text_fields %}
       <label>{{ label }}
-        <input type="text" name="{{ key }}" value="{{ raw.get(key, '') }}">
+        <input type="{{ input_types.get(key, 'text') }}" name="{{ key }}" value="{{ raw.get(key, '') }}"
+               {%- if key in input_modes %} inputmode="{{ input_modes[key] }}"{% endif %}
+               {%- if key in autocompletes %} autocomplete="{{ autocompletes[key] }}"{% endif %}>
       </label>
     {% endfor %}
   </section>
@@ -182,7 +195,7 @@
         </label>
       {% endif %}
     {% endfor %}
-    <div class="row" style="flex-wrap:wrap;">
+    <div class="row wrap">
       <button type="button" class="button small" data-test-voice="en">Test voice ? English</button>
       <button type="button" class="button small" data-test-voice="hi">Test voice ? Hindi</button>
     </div>
@@ -198,8 +211,8 @@
         <input type="range" name="music_volume" min="0" max="1" step="0.01"
                value="{{ music_volume }}"
                oninput="this.nextElementSibling.textContent = Math.round(this.value * 100) + '%'"
-               style="flex: 1;">
-        <span class="chip tabular" style="min-width: 3.5em; justify-content: center;">{{ (music_volume * 100)|round|int }}%</span>
+               class="flex-1">
+        <span class="chip tabular chip-meter">{{ (music_volume * 100)|round|int }}%</span>
       </div>
       <span class="label-hint">Music auto-ducks under the voice — this sets its base level.</span>
     </label>
@@ -257,12 +270,12 @@
   </section>
 
   <div class="form-actions">
-    <button type="submit" class="button primary">{{ icon("save", 17) }} Save settings</button>
+    <button type="submit" class="button primary">{{ icon("save", 18) }} Save settings</button>
     <a class="button ghost" href="{{ url_for('index') }}">Cancel</a>
   </div>
 </form>
 
 <script>
-(function(){var root=document.querySelector('form');var status=document.querySelector('[data-voice-sample-status]'),audio=document.querySelector('[data-voice-sample-audio]');if(!root||!status||!audio)return;root.querySelectorAll('[data-test-voice]').forEach(function(button){button.addEventListener('click',async function(){var lang=button.dataset.testVoice,provider=root.querySelector('[name="default_tts"]'),voice=root.querySelector('[name="voice_'+lang+'"]'),rate=root.querySelector('[name="rate_'+lang+'"]'),csrf=document.querySelector('meta[name="csrf-token"]');button.disabled=true;status.textContent='Preparing a '+(lang==='hi'?'Hindi':'English')+' voice sample';audio.hidden=true;try{var response=await fetch('/brand/voice-sample',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf?csrf.content:''},body:JSON.stringify({provider:provider?provider.value:'edge',voice:voice?voice.value:'',rate:rate?rate.value:'',lang:lang})});var data=await response.json();if(!response.ok)throw new Error(data.error||'Could not create a voice sample.');if(!data.url)throw new Error('The server returned no audio URL.');audio.src=data.url;audio.hidden=false;await audio.play();status.textContent='Playing the '+(lang==='hi'?'Hindi':'English')+' sample.';}catch(error){status.textContent=error.message||'Could not play the sample.';}finally{button.disabled=false;}});});})();
+(function(){document.addEventListener('click',async function(ev){var button=ev.target.closest('#brand-form [data-test-voice]');if(!button)return;var root=document.getElementById('brand-form');var status=document.querySelector('[data-voice-sample-status]'),audio=document.querySelector('[data-voice-sample-audio]');if(!root||!status||!audio)return;var lang=button.dataset.testVoice,provider=root.querySelector('[name="default_tts"]'),voice=root.querySelector('[name="voice_'+lang+'"]'),rate=root.querySelector('[name="rate_'+lang+'"]'),csrf=document.querySelector('meta[name="csrf-token"]');button.disabled=true;status.textContent='Preparing a '+(lang==='hi'?'Hindi':'English')+' voice sample';audio.hidden=true;try{var response=await fetch('/brand/voice-sample',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf?csrf.content:''},body:JSON.stringify({provider:provider?provider.value:'edge',voice:voice?voice.value:'',rate:rate?rate.value:'',lang:lang})});var data=await response.json();if(!response.ok)throw new Error(data.error||'Could not create a voice sample.');if(!data.url)throw new Error('The server returned no audio URL.');audio.src=data.url;audio.hidden=false;await audio.play();status.textContent='Playing the '+(lang==='hi'?'Hindi':'English')+' sample.';}catch(error){status.textContent=error.message||'Could not play the sample.';}finally{button.disabled=false;}});})();
 </script>
 {% endblock %}

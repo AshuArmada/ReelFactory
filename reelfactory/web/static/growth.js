@@ -1,12 +1,26 @@
 // Guard accidental double-clicks while keeping every workflow usable without JS.
-document.querySelectorAll('.growth-workspace form').forEach(form => {
-  form.addEventListener('submit', event => {
+document.querySelectorAll('.growth-workspace form').forEach(function (form) {
+  form.addEventListener('submit', function (event) {
+    if (event.defaultPrevented) return;
     if (form.dataset.submitting) { event.preventDefault(); return; }
+    if (event.__reelEnhanced) return;
     form.dataset.submitting = 'true';
-    const button = event.submitter;
-    if (button) { button.disabled = true; button.textContent = 'Working…'; }
+    var button = event.submitter;
+    if (button) {
+      button.dataset.prevLabel = button.textContent;
+      button.disabled = true;
+      button.textContent = 'Working…';
+    }
   });
 });
-window.addEventListener('pageshow', event => {
-  if (event.persisted) window.location.reload();
+window.addEventListener('pageshow', function (event) {
+  if (!event.persisted) return;
+  document.querySelectorAll('.growth-workspace form').forEach(function (form) {
+    delete form.dataset.submitting;
+    form.querySelectorAll('button[data-prev-label]').forEach(function (btn) {
+      btn.disabled = false;
+      btn.textContent = btn.dataset.prevLabel;
+      delete btn.dataset.prevLabel;
+    });
+  });
 });

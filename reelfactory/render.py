@@ -66,6 +66,40 @@ DEFAULT_CRF = 18
 # invisible in itself and breaks the steps up.
 GRAIN = 2
 
+# WhatsApp-ready export. WhatsApp re-encodes (and visibly softens) anything
+# over its 16 MB media limit, and Status only plays the first 30 seconds. The
+# encode aims at a smaller budget than the limit so container overhead and the
+# encoder's rate-control slack still land under it.
+WHATSAPP_MAX_BYTES = 16 * 1024 * 1024
+WHATSAPP_BUDGET_BYTES = int(14.5 * 1024 * 1024)
+WHATSAPP_WARN_SECONDS = 30.0
+WHATSAPP_SHORT_SIDE = 720
+WHATSAPP_AUDIO_KBPS = 96
+WHATSAPP_MIN_KBPS = 350     # below this 720p falls apart; long videos may then exceed 16 MB
+WHATSAPP_MAX_KBPS = 3000    # plenty for 720p; no point spending a short clip's whole budget
+WHATSAPP_MIN_CRF = 24
+
+
+def whatsapp_size(width: int, height: int):
+    """(w, h) with the short side capped at 720 px, both kept even."""
+    short = min(width, height)
+    if short <= WHATSAPP_SHORT_SIDE:
+        return max(2, width // 2 * 2), max(2, height // 2 * 2)
+    scale = WHATSAPP_SHORT_SIDE / short
+    return max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2)
+
+
+def whatsapp_video_bitrate(duration_s: float) -> int:
+    """Video kbit/s that keeps `duration_s` of video + 96k audio inside the
+    14.5 MB budget, clamped to [350, 3000]. 2% is held back for the MP4
+    container."""
+    if not duration_s or duration_s <= 0:
+        return WHATSAPP_MAX_KBPS
+    total_kbps = WHATSAPP_BUDGET_BYTES * 8 * 0.98 / duration_s / 1000
+    video = int(total_kbps - WHATSAPP_AUDIO_KBPS)
+    return max(WHATSAPP_MIN_KBPS, min(WHATSAPP_MAX_KBPS, video))
+
+
 ASPECTS = {
     "9:16": (1080, 1920),
     "1:1": (1080, 1080),
@@ -165,10 +199,15 @@ def render(
     preset: str = "medium",
     template=None,
     accent_times=None,
+    whatsapp_safe: bool = False,
 ) -> Path:
     _require("ffmpeg")
     tpl = template or templates.Template()
     width, height = size
+    if whatsapp_safe:
+        # Capped here as well as by the caller, so every pass works at the
+        # size that is actually delivered instead of downscaling at the end.
+        width, height = whatsapp_size(width, height)
     # An explicit crf always wins; otherwise it follows the preset, so that
     # asking for a slower render actually returns a better-looking video
     # rather than the same picture in a smaller file.
@@ -183,7 +222,7 @@ def render(
     return _compose(
         clips, [s.duration for s in shots], subtitle_file, voice_track, outfile,
         width, height, workdir, logo, music, music_volume, fonts_dir, crf, preset,
-        tpl, scrim_color, accent_times or [],
+        tpl, scrim_color, accent_times or [], whatsapp_safe=whatsapp_safe,
     )
 
 
@@ -596,7 +635,7 @@ def _rgb(hex_rgb: str):
 def _compose(
     clips, durations, subtitle_file, voice_track, outfile,
     w, h, workdir, logo, music, music_volume, fonts_dir, crf, preset,
-    tpl, scrim_color, accent_times,
+    tpl, scrim_color, accent_times, whatsapp_safe: bool = False,
 ):
     xfade = tpl.transition_seconds
     # Where the cuts land, and how long the whole thing runs. Both are needed
@@ -702,15 +741,24 @@ def _compose(
             "".join(mix) + f"amix=inputs={len(mix)}:normalize=0:duration=first[aout]"
         )
 
+    rate_control, audio_kbps = [], 160
+    if whatsapp_safe:
+        # CRF still decides the quality of easy scenes; the VBV cap stops a
+        # busy one from blowing the size budget. bufsize = maxrate keeps the
+        # worst-case overshoot to about one second of video.
+        crf = max(int(crf), WHATSAPP_MIN_CRF)
+        kbps = whatsapp_video_bitrate(total)
+        rate_control = ["-maxrate", f"{kbps}k", "-bufsize", f"{kbps}k"]
+        audio_kbps = WHATSAPP_AUDIO_KBPS
     args = ["ffmpeg", "-y", "-v", "error", *inputs,
             "-filter_complex", ";".join(filters),
             "-map", "[vout]", "-map", "[aout]",
-            "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
+            "-c:v", "libx264", "-preset", preset, "-crf", str(crf), *rate_control,
             "-profile:v", "high", "-level", "4.1", "-pix_fmt", "yuv420p",
             # Tagged as well as converted, so a player has nothing to guess at.
             "-color_range", "tv",
             "-r", str(FPS), "-g", str(FPS * 2), "-movflags", "+faststart",
-            "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
+            "-c:a", "aac", "-b:a", f"{audio_kbps}k", "-ar", "44100", "-ac", "2",
             "-t", f"{total:.3f}", str(Path(outfile).resolve())]
     _run(args, cwd=workdir, what="composing the final video")
     return Path(outfile)

@@ -18,7 +18,15 @@
           var card = document.querySelector('[data-job="' + job.id + '"]');
           if (!card) { unknown = true; return; }
           ['status', 'phase', 'completed', 'attempt', 'elapsed_seconds', 'error'].forEach(function (key) {
-            card.querySelector('[data-field="' + key + '"]').textContent = key === 'status' ? job[key].replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : job[key];
+            var field = card.querySelector('[data-field="' + key + '"]');
+            if (!field) return;
+            field.textContent = key === 'status'
+              ? job[key].replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); })
+              : job[key];
+            if (key === 'error') {
+              if (job[key]) field.setAttribute('role', 'alert');
+              else field.removeAttribute('role');
+            }
           });
           card.querySelector('[data-action="cancel"]').hidden = job.status !== 'queued';
           card.querySelector('[data-action="stop"]').hidden = job.status !== 'running' || !!job.cancel_requested;
@@ -47,37 +55,68 @@
             list.appendChild(li);
           });
         });
-        status.textContent = unknown ? 'New jobs were added. Refresh to see them.' : 'Status is up to date.';
+        if (status) status.textContent = unknown ? 'New jobs were added. Refresh to see them.' : 'Status is up to date.';
       } catch (error) {
-        status.textContent = 'Status could not refresh. Check that the Reel Factory server is running.';
+        if (status) status.textContent = 'Status could not refresh. Check that the Reel Factory server is running.';
       } finally {
         setTimeout(refresh, 3000);
       }
     }
     setTimeout(refresh, 1500);
+
+    var refreshBtn = document.getElementById('queue-refresh-btn');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', function (event) {
+        event.preventDefault();
+        refresh();
+      });
+    }
+
+    jobs.addEventListener('submit', async function (event) {
+      if (event.defaultPrevented) return;
+      var form = event.target.closest('form[data-action="delete"]');
+      if (!form) return;
+      event.preventDefault();
+      var button = form.querySelector('button');
+      button.disabled = true;
+      try {
+        await api(form.action, {method: 'POST', body: new FormData(form)});
+        form.closest('[data-job]').remove();
+        if (status) status.textContent = 'Job deleted from the queue.';
+      } catch (error) {
+        if (status) status.textContent = error.message;
+        button.disabled = false;
+      }
+    });
   }
 
-  if (jobs) jobs.addEventListener('submit', async function (event) {
-    var form = event.target.closest('form[data-action="delete"]');
-    if (!form) return;
-    event.preventDefault();
-    var button = form.querySelector('button');
-    button.disabled = true;
-    try { await api(form.action, {method: 'POST', body: new FormData(form)}); form.closest('[data-job]').remove(); if (status) status.textContent = 'Job deleted from the queue.'; }
-    catch (error) { if (status) status.textContent = error.message; button.disabled = false; }
-  });
   document.addEventListener('click', async function (event) {
     var button = event.target.closest('[data-reveal-output]');
     if (!button) return;
     button.disabled = true;
     try {
-      var output = button.dataset.revealOutput.split('/');
-      var result = await api('/outputs/reveal', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify({slug: output.shift(), filename: output.join('/')})});
+      var raw = button.dataset.revealOutput || '';
+      var slug = button.dataset.revealSlug || '';
+      var filename = raw;
+      if (!slug && raw.indexOf('/') >= 0) {
+        var parts = raw.split('/');
+        slug = parts.shift();
+        filename = parts.join('/');
+      }
+      if (!slug) {
+        var bf = document.getElementById('build-form');
+        slug = (bf && bf.dataset.productSlug) || '';
+      }
+      var result = await api('/outputs/reveal', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
+        body: JSON.stringify({slug: slug, filename: filename})
+      });
       button.textContent = result.ok ? 'Revealed' : (result.error || 'Could not reveal');
-    }
-    catch (error) { button.textContent = error.message; }
+    } catch (error) { button.textContent = error.message; }
     finally { button.disabled = false; }
   });
+
   var panel = document.getElementById('render-presets');
   if (!panel) return;
   var form = document.getElementById('build-form');
@@ -107,6 +146,7 @@
         ['tts', 'preset', 'template', 'visual_effects', 'voice_rate', 'voice_delivery'].forEach(function (key) { settings[key] = values.get(key) || ''; });
         settings.effect_strength = Number(values.get('effect_strength'));
         settings.no_music = values.get('no_music') === 'on';
+        settings.whatsapp_safe = values.get('whatsapp_safe') === 'on';
         settings.lang = values.getAll('lang');
         settings.aspect = values.getAll('aspect');
         await save({schema: 1, name: document.getElementById('render-preset-name').value, settings: settings});
@@ -114,15 +154,22 @@
       }
       var selected = entries.find(function (p) { return p.id === choice.value; });
       if (!selected) throw new Error('Choose a saved preset first.');
-      if (action === 'export') { window.location.href = '/renders/presets/' + selected.id; return; }
+      if (action === 'export') {
+        var link = document.createElement('a');
+        link.href = '/renders/presets/' + selected.id;
+        link.download = 'reel-factory-preset.json';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        return;
+      }
       if (action === 'delete') {
         await api('/renders/presets/' + selected.id + '/delete', {method: 'POST'});
         await reload();
         message.textContent = 'Preset deleted.';
         return;
       }
-      // Older portable presets predate optional visual effects.
-      var selectedSettings = Object.assign({visual_effects: 'none', effect_strength: 0.7}, selected.settings);
+      var selectedSettings = Object.assign({visual_effects: 'none', effect_strength: 0.7, whatsapp_safe: false}, selected.settings);
       Object.keys(selectedSettings).forEach(function (key) {
         form.querySelectorAll('[name="' + key + '"]').forEach(function (control) {
           var value = selectedSettings[key];
@@ -131,6 +178,7 @@
           control.dispatchEvent(new Event('change', {bubbles: true}));
         });
       });
+      if (window.ReelGuard) window.ReelGuard.markDirty(form);
       message.textContent = 'Settings applied. Review the selected languages and scripts before building.';
     } catch (error) { message.textContent = error.message; }
     finally { button.disabled = false; }

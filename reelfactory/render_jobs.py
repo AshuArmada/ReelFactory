@@ -17,13 +17,15 @@ import time
 from types import SimpleNamespace
 import uuid
 
-from . import cli, telemetry, templates
+from . import cli, fact_check, telemetry, templates
 from .config import Brand, Product
 from .growth import Store, digest, now
 from .script import LANGS, Segment
 from .storage import atomic_text, file_lock
 
-OPTIONAL_SETTINGS = {"visual_effects": "none", "effect_strength": 0.7}
+# Settings added after schema 1 shipped: a saved preset or recipe that
+# predates one simply gets this default.
+OPTIONAL_SETTINGS = {"visual_effects": "none", "effect_strength": 0.7, "whatsapp_safe": False}
 SETTINGS = ("tts", "preset", "template", "voice_rate", "voice_delivery", "no_music", *OPTIONAL_SETTINGS)
 
 
@@ -86,6 +88,8 @@ class RenderQueue:
         for run in runs:
             if run["lang"] not in LANGS or not run["segments"]:
                 raise ValueError("Generate and review a script for each selected language before queuing.")
+            if run.get("writer", "") not in ("", *cli.SCRIPT_CHOICES):
+                raise ValueError("Choose an available script writer.")
             if (len(run["photos"]) != len(run["segments"])
                     or any(p not in available for p in run["photos"])):
                 raise ValueError("Choose an available picture or clip for every scene before queuing.")
@@ -125,6 +129,10 @@ class RenderQueue:
                 recipe = {"schema": 1, "product": product_data, "brand": brand_data,
                           "settings": settings, "look": asdict(look),
                           "aspects": list(dict.fromkeys(aspects)), "runs": runs}
+                # Advisory claim record beside the recipe, written first so it is
+                # covered by the asset checksums like everything else here.
+                atomic_text(stage / "claims_manifest.json", json.dumps(
+                    fact_check.claims_manifest(product, brand, runs), ensure_ascii=False, indent=2))
                 recipe["assets"] = {p.relative_to(stage).as_posix(): digest(p)
                                     for p in stage.rglob("*") if p.is_file()}
                 atomic_text(stage / "recipe.json", json.dumps(recipe, ensure_ascii=False, indent=2))
@@ -292,7 +300,8 @@ class RenderQueue:
                     break
                 written = cli.build_one(Product(**data), Brand(**brand_data), run["lang"], recipe["aspects"],
                     self.out_root, args, segments=[Segment(**s) for s in run["segments"]],
-                    photo_names=run["photos"], variant_tag=run.get("variant_tag", ""))
+                    photo_names=run["photos"], variant_tag=run.get("variant_tag", ""),
+                    writer=run.get("writer", ""))
                 for path in written:
                     remember(path)
                 self.store.update(job["id"], {"outputs": outputs}, states={"running"})

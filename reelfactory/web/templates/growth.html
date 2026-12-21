@@ -15,13 +15,16 @@
     <a href="#research">Research</a><a href="#briefs">Create</a>
     <a href="#publish">Schedule</a><a href="#results">Learn</a><a href="#queue">Review &amp; track</a>
   </nav>
+  <div id="growth-notices">
   {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+  </div>
 
   <section class="section growth-section" id="research">
     <div class="growth-section-head"><div><span class="section-label">01 / Discover</span><h2>What’s happening in your niche?</h2></div>
       <span class="growth-chip">Sources, dates, and context</span></div>
     <p class="hint">Explore recent coverage and web results. These are research leads; search results do not measure social popularity.</p>
-    <form method="post" action="{{ url_for('growth.search') }}" class="growth-search">
+    <form method="post" action="{{ url_for('growth.search') }}" class="growth-search"
+          data-enhance data-swap="#growth-notices, #research">
       {{ csrf() }}
       <label>Topic or question<input name="query" required minlength="2" maxlength="300" placeholder="Small-space storage ideas in India" value="{{ request.form.get('query', research.query if research else '') }}"></label>
       <label>Search source<select name="source"><option value="news">News · free</option><option value="web" {% if request.form.get('source') == 'web' %}selected{% endif %}>Web · Tavily</option></select></label>
@@ -65,13 +68,15 @@
   </section>
 
   <section class="section growth-section" id="publish">
-    <div class="growth-section-head"><div><span class="section-label">03 / Publish</span><h2>Give your reel a release date.</h2></div>
+    <div class="growth-section-head"><div><span class="section-label">03 / Publish</span><h2>Give your reel a release date</h2></div>
       <a class="button small" href="{{ url_for('api_settings.page', provider='postiz') }}">Postiz settings</a></div>
     <p>Connect Instagram, Facebook, and YouTube in Postiz. Save a local draft here, review it below, then approve its schedule.</p>
-    <form method="post" action="{{ url_for('growth.accounts') }}" class="growth-inline">{{ csrf() }}<button class="button" type="submit">Refresh connected accounts</button>
+    <form method="post" action="{{ url_for('growth.accounts') }}" class="growth-inline"
+          data-enhance data-swap="#growth-notices, #publish">{{ csrf() }}<button class="button" type="submit">Refresh connected accounts</button>
       {% if accounts_at %}<span class="hint">Last loaded {{ accounts_at }}</span>{% endif %}</form>
     {% if not postiz_configured %}<p class="hint">Add your Postiz API key in API settings to enable scheduling and analytics.</p>{% endif %}
-    <form method="post" action="{{ url_for('growth.draft') }}" class="growth-compose">
+    <form method="post" action="{{ url_for('growth.draft') }}" class="growth-compose"
+          data-enhance data-swap="#growth-notices, #publish, #queue" data-mark-clean data-focus="#queue h2">
       {{ csrf() }}
       <input type="hidden" name="draft_id" value="{{ values.get('draft_id', '') }}">
       <label>Finished reel<select name="video" required><option value="">Choose a finished video</option>{% for video in videos %}<option value="{{ video }}" {% if selected_video == video %}selected{% endif %}>{{ video }}</option>{% endfor %}</select></label>
@@ -93,6 +98,7 @@
     {% for post in posts %}
     <article class="growth-post">
       <div class="growth-section-head"><h3>{{ post.title }}</h3><span class="growth-chip" data-state="{{ post.status }}">{{ post.status|replace('_', ' ')|title }}</span></div>
+      {% set creative = creative_label(post.creative) %}{% if creative %}<p><span class="growth-chip" data-creative title="Look · script writer · version, recorded when the video was rendered">{{ creative }}</span></p>{% endif %}
       <p>{{ platforms.get(post.platform, post.platform) }} · {{ post.account_name }} · <strong>{{ post.scheduled_local|default(post.scheduled_at) }}</strong></p>
       <p class="hint">UTC: {{ post.scheduled_at }}</p>
       <p class="hint">{{ post.video }}{% if post.platform == 'youtube' %} · {{ post.visibility|title }} · {{ 'Made for kids' if post.made_for_kids == 'yes' else 'Not made for kids' }}{% endif %}</p>
@@ -102,22 +108,27 @@
       <div class="growth-inline">
         {% if post.status in ['draft', 'failed'] %}
         <a class="button" href="{{ url_for('growth.page', edit=post.id, _anchor='publish') }}">Edit draft</a>
-        <form method="post" action="{{ url_for('growth.post_action', id=post.id, action='submit') }}">{{ csrf() }}<button class="button primary" type="submit">Approve & schedule</button></form>
+        <form method="post" action="{{ url_for('growth.post_action', id=post.id, action='submit') }}"
+              data-enhance data-swap="#growth-notices, #queue, #results">{{ csrf() }}<button class="button primary" type="submit">Approve & schedule</button></form>
         {% endif %}
         {% if post.remote_id and post.status not in ['cancelled', 'discarded'] %}
-        <form method="post" action="{{ url_for('growth.post_action', id=post.id, action='sync') }}">{{ csrf() }}<button class="button" type="submit">Refresh status & analytics</button></form>
+        <form method="post" action="{{ url_for('growth.post_action', id=post.id, action='sync') }}"
+              data-enhance data-swap="#growth-notices, #queue, #results">{{ csrf() }}<button class="button" type="submit">Refresh status & analytics</button></form>
         {% endif %}
         {% if post.status == 'scheduled' %}
-        <form method="post" action="{{ url_for('growth.post_action', id=post.id, action='cancel') }}">{{ csrf() }}<button class="button" type="submit">Cancel scheduled post</button></form>
+        <form method="post" action="{{ url_for('growth.post_action', id=post.id, action='cancel') }}"
+              data-enhance data-swap="#growth-notices, #queue, #results">{{ csrf() }}<button class="button" type="submit">Cancel scheduled post</button></form>
         {% endif %}
         {% if post.status in ['draft', 'failed', 'uploading'] %}
-        <form method="post" action="{{ url_for('growth.post_action', id=post.id, action='discard') }}">{{ csrf() }}<button class="button" type="submit">Discard local draft</button></form>
+        <form method="post" action="{{ url_for('growth.post_action', id=post.id, action='discard') }}"
+              data-enhance data-swap="#growth-notices, #queue, #results">{{ csrf() }}<button class="button" type="submit">Discard local draft</button></form>
         {% endif %}
         {% if post.release_url %}<a class="button" href="{{ post.release_url }}" target="_blank" rel="noopener noreferrer">View published post</a>{% endif %}
       </div>
       {% if post.status in ['uncertain', 'submitting', 'cancel_uncertain', 'cancelling'] %}
       <p class="hint">Check the Postiz calendar before taking another action. This request may have succeeded; automatic retry is disabled to avoid duplicates. If you changed its date in Postiz, restore the original date temporarily to sync here.</p>
-      <form method="post" action="{{ url_for('growth.post_action', id=post.id, action='sync') }}" class="growth-inline">{{ csrf() }}<label>Existing Postiz post ID<input name="remote_id" value="{{ post.remote_id }}" required maxlength="200"></label><button class="button" type="submit">Reconcile existing post</button></form>
+      <form method="post" action="{{ url_for('growth.post_action', id=post.id, action='sync') }}" class="growth-inline"
+            data-enhance data-swap="#growth-notices, #queue, #results">{{ csrf() }}<label>Existing Postiz post ID<input name="remote_id" value="{{ post.remote_id }}" required maxlength="200"></label><button class="button" type="submit">Reconcile existing post</button></form>
       {% endif %}
       {% if post.status == 'uploading' %}<p class="hint">If an app restart interrupted this upload, discard the local draft and save a new one. No schedule request starts until the upload finishes.</p>{% endif %}
     </article>
@@ -125,7 +136,7 @@
   </section>
 
   <section class="section growth-section" id="results">
-    <div class="growth-section-head"><div><span class="section-label">04 / Learn</span><h2>What did viewers respond to?</h2></div><a class="button small" href="{{ url_for('growth.export_analytics') }}">Export latest metrics</a></div>
+    <div class="growth-section-head"><div><span class="section-label">04 / Learn</span><h2>What did viewers respond to?</h2></div><a class="button small" href="{{ url_for('growth.export_analytics') }}" download>Export latest metrics</a></div>
     <p class="hint">Refresh a published post to retrieve analytics. Each value is the latest dated point returned by the provider, not a sum across dates. Missing metrics are unavailable, not zero.</p>
     {% set observed = namespace(count=0) %}
     {% for post in posts if post.status == 'published' %}

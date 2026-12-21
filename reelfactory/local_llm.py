@@ -16,9 +16,11 @@ from pathlib import Path
 
 import requests
 
+from . import paths
+
 DEFAULT_BASE_URL = "http://localhost:11434/v1"  # Ollama's OpenAI-compatible endpoint
 DEFAULT_MODEL = "llama3.2:3b"  # small enough for a 4GB laptop GPU
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = paths.default_workspace()
 
 TRANSIENT_STATUS = {500, 502, 503, 504}
 MAX_ATTEMPTS = 3

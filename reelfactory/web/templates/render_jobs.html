@@ -10,38 +10,41 @@
     <h1>Render queue</h1>
     <p class="subtitle">Keep creating while your reviewed reels render one job at a time.</p>
   </div>
+  <div id="queue-head-actions" class="row">
   {% if jobs %}
     {#  Only with something in the list: "Start waiting jobs" over an empty
         queue was the most prominent thing on the page and did nothing. #}
-    <div class="row">
-      <a href="{{ url_for('render_jobs.page') }}" class="button ghost">Refresh</a>
+      <a id="queue-refresh-btn" href="{{ url_for('render_jobs.page') }}" class="button ghost">Refresh</a>
       <a href="{{ url_for('index') }}" class="button">Create another reel</a>
-      <form method="post" action="{{ url_for('render_jobs.start') }}">
+      <form method="post" action="{{ url_for('render_jobs.start') }}"
+            data-enhance data-swap="#render-jobs, #queue-head-actions">
         <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
         <button type="submit" class="button {{ 'primary' if jobs|selectattr('status', 'equalto', 'queued')|list|length else '' }}">{{ icon("play", 16) }} Start waiting jobs</button>
       </form>
-    </div>
   {% endif %}
+  </div>
 </div>
 {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
 {% if jobs %}
 <p class="hint">Keep the Reel Factory server running. Waiting jobs and media snapshots are saved locally. After restarting the server, use Start waiting jobs. Interrupted renders need an explicit retry, which can incur new voice generation charges.</p>
 {% endif %}
-<p class="hint" role="status" id="queue-status" style="margin-bottom: var(--space-4);">{% if jobs %}Status updates automatically while this page is open.{% endif %}</p>
+<p class="hint mb-4" role="status" id="queue-status">{% if jobs %}Status updates automatically while this page is open.{% endif %}</p>
 <div id="render-jobs">
 {% for job in jobs %}
-<article class="card" data-job="{{ job.id }}" style="margin-bottom: 20px; overflow-wrap: anywhere;">
+<article class="card mb-5 break-anywhere" data-job="{{ job.id }}">
   <div class="row-between"><h2>{{ job.name }}</h2><strong class="contact-index" data-field="status">{{ job.status|replace('_', ' ')|title }}</strong></div>
   <p data-field="phase" role="status">{{ job.phase }}</p>
   <p class="hint"><span data-field="completed">{{ job.completed }}</span> / {{ job.total }} videos this attempt ·
     Attempt <span data-field="attempt">{{ job.attempt }}</span> · <span data-field="elapsed_seconds">{{ job.elapsed_seconds }}</span>s recorded</p>
   <p class="hint">Queued <time class="tabular" datetime="{{ job.created_at }}">{{ job.created_at }}</time></p>
-  <p data-field="error" role="alert">{{ job.error }}</p>
-  <div class="row" style="flex-wrap: wrap; gap: 10px;">
-    <a class="button small" href="{{ url_for('render_jobs.recipe', id=job.id) }}">Download recipe</a>
+  <p class="job-error" data-field="error" {% if job.error %}role="alert"{% endif %}>{{ job.error }}</p>
+  <div class="row wrap gap-3">
+    <a class="button small" href="{{ url_for('render_jobs.recipe', id=job.id) }}" download>Download recipe</a>
+    <a class="button small" href="{{ url_for('render_jobs.reopen', id=job.id) }}">{{ icon("pencil", 16) }} Reopen in editor</a>
     <a class="button small" href="{{ url_for('build_form', slug=job.slug) }}">Open product</a>
     {% for action, label in [('cancel', 'Cancel waiting job'), ('stop', 'Stop after current video'), ('retry', 'Retry with saved inputs'), ('repeat', 'Render again')] %}
     <form method="post" data-action="{{ action }}" action="{{ url_for('render_jobs.action', id=job.id, action=action) }}"
+          data-enhance data-swap="#render-jobs, #queue-head-actions"
           {% if (action == 'cancel' and job.status != 'queued') or (action == 'stop' and (job.status != 'running' or job.cancel_requested)) or (action == 'retry' and job.status not in ['failed', 'interrupted', 'cancelled']) or (action == 'repeat' and job.status != 'completed') %}hidden{% endif %}>
       <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
       <button type="submit" class="button small">{{ label }}</button>
@@ -51,9 +54,10 @@
         running job is stopped first. Finished videos stay in out/. #}
     <form method="post" data-action="delete" action="{{ url_for('render_jobs.action', id=job.id, action='delete') }}"
           {% if job.status == 'running' %}hidden{% endif %}
-          onsubmit="return confirm('Delete this job from the list? Its saved snapshot is removed. Finished videos stay in the product's output folder.');">
+          data-enhance data-swap="#render-jobs, #queue-head-actions"
+          data-confirm="Delete this job from the list? Its saved snapshot is removed. Finished videos stay in the product's output folder.">
       <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
-      <button type="submit" class="button small danger">{{ icon("trash", 14) }} Delete job</button>
+      <button type="submit" class="button small danger">{{ icon("trash", 16) }} Delete job</button>
     </form>
   </div>
   <ul data-outputs>

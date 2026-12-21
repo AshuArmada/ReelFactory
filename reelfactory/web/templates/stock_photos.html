@@ -29,24 +29,27 @@
   </div>
 </div>
 
+<div id="stock-notices">
 {% if notice %}
   <div class="notice" role="status">{{ notice }}</div>
 {% endif %}
 {% if error %}
-  <div class="notice warn" role="alert" style="margin-bottom: var(--space-5);">
+  <div class="notice warn mb-5" role="alert">
     {{ icon("alert", 18) }}
-    <div class="notice-body" style="white-space: pre-line;">{{ error }}</div>
+    <div class="notice-body pre-line">{{ error }}</div>
   </div>
 {% endif %}
+</div>
 
 {% if not available %}
-  <div class="notice" role="status" style="margin-bottom: var(--space-5);">
+  <div class="notice mb-5" role="status">
     {{ icon("info", 18) }}
-    <div class="notice-body" style="white-space: pre-line;">{{ setup_help }}</div>
+    <div class="notice-body pre-line">{{ setup_help }}</div>
   </div>
 {% endif %}
 
-<form method="post" action="{{ url_for('stock_search', slug=slug) }}" class="card">
+<form method="post" action="{{ url_for('stock_search', slug=slug) }}" class="card"
+      data-enhance data-swap="#stock-notices, #stock-results-region">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
   <label>What are you looking for?
     <span class="label-hint">plain words work best — "steel shelving", "grocery store aisle"</span>
@@ -88,15 +91,16 @@
     Untick this to see everything and judge for yourself.
   </p>
 
-  <div class="row" style="margin-top: var(--space-4);">
-    <button type="submit" class="button primary">{{ icon("search", 17) }} Search</button>
+  <div class="row mt-4">
+    <button type="submit" class="button primary">{{ icon("search", 18) }} Search</button>
     <a class="button ghost" href="{{ url_for('product_edit', slug=slug) }}">Back to the product</a>
   </div>
 </form>
 
+<div id="stock-results-region">
 {% if results %}
-  <form method="post" action="{{ url_for('stock_add', slug=slug) }}" class="stack"
-        style="margin-top: var(--space-6);">
+  <form method="post" action="{{ url_for('stock_add', slug=slug) }}" class="stack mt-6" id="stock-results-form"
+        data-enhance data-swap="#stock-notices, #stock-results-region" data-mark-clean>
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
     {#  The search that produced these, carried along so the credits file
         records what was searched for and a rejected Add can re-render the
@@ -127,24 +131,24 @@
           </div>
           {% if note and note.problems %}
             <div class="tile-note">
-              <div class="tile-note-head">{{ icon("alert", 13) }} in a reel</div>
+              <div class="tile-note-head">{{ icon("alert", 16) }} in a reel</div>
               {% for problem in note.problems %}<p>{{ problem }}</p>{% endfor %}
             </div>
           {% endif %}
           <label class="tile-foot">
-            <input type="checkbox" name="pick" value="{{ photo.key }}"> {{ icon("plus", 14) }} Use this
+            <input type="checkbox" name="pick" value="{{ photo.key }}"> {{ icon("plus", 16) }} Use this
           </label>
         </li>
       {% endfor %}
     </ol>
 
-    <div class="row" style="margin-top: var(--space-4);">
-      <button type="submit" class="button primary">{{ icon("download", 17) }} Add the ticked photos</button>
+    <div class="row mt-4">
+      <button type="submit" class="button primary">{{ icon("download", 18) }} Add the ticked photos</button>
       <span class="hint">They download to this product's <code>photos/</code> folder.</span>
     </div>
   </form>
 {% elif searched %}
-  <div class="empty-state" style="margin-top: var(--space-6);">
+  <div class="empty-state mt-6">
     <div class="icon-circle">{{ icon("image", 26) }}</div>
     <p>
       Nothing matched “{{ query }}”.
@@ -153,5 +157,6 @@
     </p>
   </div>
 {% endif %}
+</div>
 
 {% endblock %}

@@ -14,7 +14,7 @@
   {% if reference %}
     <p class="hint">Error reference: <strong>{{ reference }}</strong>. The details are saved in <code>logs/reelfactory.log</code>.</p>
   {% endif %}
-  <div class="row" style="justify-content: center;">
+  <div class="row justify-center">
     <a class="button primary" href="{{ url_for('index') }}">{{ icon("boxes", 16) }} Back to products</a>
     <a class="button" href="{{ url_for('render_jobs.page') }}">{{ icon("film", 16) }} Renders</a>
   </div>
