@@ -229,11 +229,7 @@ class Product:
             raise FileNotFoundError(
                 f"No product.yaml in {d}. Copy products/sample-iron-shelf/product.yaml as a starting point."
             )
-        data = _read_yaml(spec)
-        known = set(Product.__dataclass_fields__) - {"slug", "dir", "photos"}
-        unknown = set(data) - known
-        if unknown:
-            raise ValueError(f"{spec}: unknown field(s) {sorted(unknown)}. Valid: {sorted(known)}")
+        data = Product.check_fields(_read_yaml(spec), spec)
 
         photo_dir = d / "photos"
         if not photo_dir.is_dir():
@@ -247,19 +243,33 @@ class Product:
                 f"No photos or clips found in {photo_dir}. "
                 f"Accepted: {', '.join(sorted(MEDIA_EXTS))}."
             )
+        return Product(slug=d.name, dir=d, photos=photos, **data)
+
+    @staticmethod
+    def check_fields(data: dict, where) -> dict:
+        """Validate (and lightly normalise) product.yaml's mapping.
+
+        Everything ``load`` checks except the photos, which live on disk. The
+        catalog importer uses this to judge a row before any folder exists, so
+        a preview and a later ``load`` can never disagree about a field."""
+        data = dict(data)
+        known = set(Product.__dataclass_fields__) - {"slug", "dir", "photos"}
+        unknown = set(data) - known
+        if unknown:
+            raise ValueError(f"{where}: unknown field(s) {sorted(unknown)}. Valid: {sorted(known)}")
 
         for req in ("name_en", "name_hi"):
             if not data.get(req):
-                raise ValueError(f"{spec}: '{req}' is required.")
+                raise ValueError(f"{where}: '{req}' is required.")
 
-        _check_choice(spec, data, "intent", INTENTS, allow_blank=True)
-        _check_choice(spec, data, "cta_action", CTA_ACTIONS, allow_blank=True)
-        _check_choice(spec, data, "tone", TONES, allow_blank=True)
+        _check_choice(where, data, "intent", INTENTS, allow_blank=True)
+        _check_choice(where, data, "cta_action", CTA_ACTIONS, allow_blank=True)
+        _check_choice(where, data, "tone", TONES, allow_blank=True)
         for key in ("specs", "specs_hi"):
             if key in data:
                 if not isinstance(data[key], dict):
                     raise ValueError(
-                        f"{spec}: '{key}' should be a mapping of label to value, e.g.\n"
+                        f"{where}: '{key}' should be a mapping of label to value, e.g.\n"
                         f"  {key}:\n    seats: 40\n    cuisine: South Indian"
                     )
                 data[key] = {str(k): str(v) for k, v in data[key].items() if v not in (None, "")}
@@ -267,23 +277,23 @@ class Product:
                     "hashtags", "proof_points", "proof_points_hi", "must_say", "must_say_hi",
                     "avoid", "photo_order"):
             if key in data and not isinstance(data[key], list):
-                raise ValueError(f"{spec}: '{key}' should be a list, one item per line.")
+                raise ValueError(f"{where}: '{key}' should be a list, one item per line.")
         if "target_seconds" in data:
             try:
                 data["target_seconds"] = int(data["target_seconds"])
             except (TypeError, ValueError):
-                raise ValueError(f"{spec}: 'target_seconds' should be a whole number of seconds.")
+                raise ValueError(f"{where}: 'target_seconds' should be a whole number of seconds.")
 
         members = data.get("collection_members", [])
         if not isinstance(members, list):
-            raise ValueError(f"{spec}: 'collection_members' should be a list.")
+            raise ValueError(f"{where}: 'collection_members' should be a list.")
         for member in members:
             if (not isinstance(member, dict) or not isinstance(member.get("facts"), dict)
                     or not isinstance(member.get("media"), dict) or not member.get("slug")
                     or not member["facts"].get("name_en") or not member["facts"].get("name_hi")
                     or set(member["facts"]) - (known - {"collection_members"})):
-                raise ValueError(f"{spec}: invalid collection product context.")
-        return Product(slug=d.name, dir=d, photos=photos, **data)
+                raise ValueError(f"{where}: invalid collection product context.")
+        return data
 
     def spec(self, key: str, lang: str) -> str:
         """A spec value, preferring the Hindi wording when rendering Hindi."""

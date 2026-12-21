@@ -14,10 +14,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .config import read_yaml
-from . import effects
+from . import effects, paths
 
-ROOT = Path(__file__).resolve().parent.parent
-TEMPLATE_DIR = ROOT / "templates"
+ROOT = paths.default_workspace()
+TEMPLATE_DIR = (ROOT / "templates") if (ROOT / "templates").is_dir() else (paths.bundle_root() / "templates")
 DEFAULT_NAME = "classic"
 
 # Camera moves render._motion knows how to build.

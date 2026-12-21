@@ -26,8 +26,10 @@ from pathlib import Path
 
 import requests
 
+from . import paths
+
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = paths.default_workspace()
 
 # The TTS models in particular are prone to transient 500s and connection
 # resets under load. Temporary quota errors also get a retry when Google

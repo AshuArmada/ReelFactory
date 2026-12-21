@@ -231,6 +231,6 @@ def test_provider():
 
 
 def register(app, brand_path):
-    app.config['API_ENV_PATH'] = local_llm.ROOT / '.env'
+    app.config['API_ENV_PATH'] = Path(brand_path).parent / '.env'
     app.config['API_BRAND_PATH'] = brand_path
     app.register_blueprint(bp)

@@ -94,9 +94,13 @@
     } finally { button.disabled = false; }
   });
   if (!window.fetch) return;
-  window.addEventListener('beforeunload', function (event) {
-    if (dirty.size || pending.size) { event.preventDefault(); event.returnValue = ''; }
-  });
+  if (window.ReelGuard) {
+    window.ReelGuard.setExternalDirty('api-settings', function () { return dirty.size > 0 || pending.size > 0; });
+  } else {
+    window.addEventListener('beforeunload', function (event) {
+      if (dirty.size || pending.size) { event.preventDefault(); event.returnValue = ''; }
+    });
+  }
   root.addEventListener('submit', async function (event) {
     var form = event.target.closest('[data-provider-form]');
     if (!form) return;

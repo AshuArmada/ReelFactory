@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block page_key %}{{ url_for('product_import') }}{% endblock %}
+{% from "_icons.html" import icon %}
+{% block title %}Import products — Reel Factory{% endblock %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+
+{#  Two separate forms, never nested. The first loads and previews a catalog
+    and writes nothing. The second only appears when every row is valid, and
+    carries a token naming the exact previewed text (kept server-side under
+    its SHA-256) plus the slugs it expects -- so a change between preview and
+    confirm is refused instead of quietly creating something else.        #}
+
+<div class="breadcrumb">
+  <a href="{{ url_for('index') }}">Products</a>
+  <span aria-hidden="true">/</span>
+  <span>Import CSV</span>
+</div>
+
+<div class="page-head">
+  <div>
+    <h1>Import products from a spreadsheet</h1>
+    <p class="subtitle">
+      One product per row. Nothing is created until you review the preview and confirm.
+      Each product gets an empty photos folder — add pictures to it before building a reel.
+    </p>
+  </div>
+</div>
+
+<div id="import-notices">
+{% if error %}
+  <div class="notice warn mb-5" role="alert">
+    {{ icon("alert", 18) }}
+    <div class="notice-body pre-line">{{ error }}</div>
+  </div>
+{% endif %}
+</div>
+
+<form method="post" action="{{ url_for('product_import_preview') }}" enctype="multipart/form-data" class="card pad-5 mb-5"
+      data-enhance data-swap="#import-notices, #import-preview-region">
+  <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
+  <label>Catalog file <span class="label-hint">.csv or .tsv, saved as UTF-8, up to 1 MB</span>
+    <input type="file" name="catalog" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values">
+  </label>
+  <label class="mt-4">Or paste the rows <span class="label-hint">the first line is the header</span>
+    <textarea name="catalog_text" rows="8" class="mono" spellcheck="false" placeholder="slug,name_en,name_hi,price,usp_en&#10;steel-rack,Steel Rack,स्टील रैक,₹2499,Holds 200 kg|Rust proof">{{ text }}</textarea>
+  </label>
+  <p class="hint mt-2">
+    Required columns: <code>slug</code>, <code>name_en</code>, <code>name_hi</code>.
+    Also accepted: {% for c in columns if c not in ("slug", "name_en", "name_hi") %}<code>{{ c }}</code>{{ ", " if not loop.last }}{% endfor %},
+    and <code>spec:&lt;label&gt;</code> for any other fact (e.g. <code>spec:seats</code>).
+    Separate several USPs, must-say or avoid phrases with <code>|</code> or a line break.
+    A file uploaded here replaces the pasted text.
+  </p>
+  <button type="submit" class="button mt-4">{{ icon("eye", 18) }} Preview</button>
+</form>
+
+<div id="import-preview-region">
+{% if rows is not none %}
+  <section aria-labelledby="import-preview-heading" class="mb-5">
+    <h2 id="import-preview-heading">Preview</h2>
+    <p class="subtitle mb-4">
+      {{ valid|length }} ready{% if invalid %}, <strong>{{ invalid|length }} with problems</strong>{% endif %}.
+      {% if invalid %}Fix those rows above and preview again — nothing is created while any row has a problem.{% endif %}
+    </p>
+    <div class="import-table-wrap">
+      <table class="import-table">
+        <thead><tr><th scope="col">Row</th><th scope="col">Folder</th><th scope="col">Name</th><th scope="col">Price</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+            <tr {% if not row.ok %}data-state="error"{% endif %}>
+              <td class="tabular">{{ row.line }}</td>
+              <td><code>{{ row.slug or "—" }}</code></td>
+              <td>{{ row.data.get("name_en", "") }}{% if row.data.get("name_hi") %}<br><span class="muted">{{ row.data.name_hi }}</span>{% endif %}</td>
+              <td>{{ row.data.get("price", "") }}</td>
+              <td>{% if row.ok %}<span class="chip">{{ icon("check", 16) }} Ready</span>{% else %}{% for e in row.errors %}<p class="import-error">{{ e }}</p>{% endfor %}{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if token and valid and not invalid %}
+      <form method="post" action="{{ url_for('product_import_create') }}" class="mt-4" id="import-confirm-form">
+        <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
+        <input type="hidden" name="token" value="{{ token }}">
+        {% for row in valid %}<input type="hidden" name="expect_slug" value="{{ row.slug }}">{% endfor %}
+        <button type="submit" class="button primary">{{ icon("plus", 18) }} Create {{ valid|length }} product{{ "s" if valid|length != 1 }}</button>
+      </form>
+    {% endif %}
+  </section>
+{% endif %}
+</div>
+
+{% endblock %}

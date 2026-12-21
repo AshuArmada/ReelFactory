@@ -39,10 +39,11 @@ from urllib.parse import urlparse
 
 import requests
 
+from . import paths
 from .config import IMAGE_EXTS, next_photo_index, read_yaml, write_yaml
 from .render import ASPECTS, MAX_UPSCALE, photo_notes
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = paths.default_workspace()
 
 SOURCES = ("pexels", "pixabay")
 ORIENTATIONS = ("portrait", "landscape", "square", "any")

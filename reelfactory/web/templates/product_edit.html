@@ -35,22 +35,24 @@
   </div>
 </div>
 
+<div id="product-notices" {% if notice %}data-draft-saved{% endif %}>
 {% if error %}
-  <div class="notice warn" role="alert" style="margin-bottom: var(--space-5);">
+  <div class="notice warn mb-5" role="alert">
     {{ icon("alert", 18) }}
     <div class="notice-body">{{ error }}</div>
   </div>
 {% endif %}
 {% if notice %}
-  <div class="notice" role="status" style="margin-bottom: var(--space-5);">
+  <div class="notice mb-5" role="status">
     {{ icon("info", 18) }}
     <div class="notice-body">{{ notice }}</div>
     {% if request.args.get('copied') %}<a href="{{ url_for('product_edit', slug=request.args.get('copied')) }}">Open copy</a>{% endif %}
   </div>
 {% endif %}
+</div>
 
 <form method="post" enctype="multipart/form-data" class="wizard {{ '' if is_new else 'workspace-layout' }}" novalidate
-      {% if not is_new %}data-free-nav{% endif %}
+      {% if not is_new %}data-free-nav data-enhance{% endif %}
       data-start-step="{{ start_step|default(0) }}">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
 
@@ -118,6 +120,7 @@
       <p>{{ steps[1][2] }} They are used in order, so put the best one first.</p>
     </div>
 
+    <div id="photo-step-body" class="stack">
     {% if not is_new and photos %}
       {#  Order matters: line 1 of the script gets photo 1, and so on. Each
           tile carries its filename plus a position number, and the number is
@@ -130,7 +133,7 @@
             to be discovered in a finished video. Never blocking: a soft photo
             still makes a reel, and whether that matters is the user's call. #}
         {% if photo_notes %}
-          <div class="notice warn" role="status" style="margin-bottom: var(--space-4);">
+          <div class="notice warn mb-4" role="status">
             {{ icon("alert", 18) }}
             <div class="notice-body">
               <strong>{{ photo_notes|length }} photo{{ 's' if photo_notes|length != 1 }} have quality notes.</strong>
@@ -155,13 +158,13 @@
                 <input type="number" id="pos-{{ loop.index0 }}" name="photo_pos" value="{{ loop.index }}"
                        min="1" step="1" class="pos-input" aria-label="Position">
                 <span class="tile-move">
-                  <button type="button" class="button ghost small" data-move="up" aria-label="Move {{ name }} earlier">{{ icon("arrow-left", 14) }}</button>
-                  <button type="button" class="button ghost small" data-move="down" aria-label="Move {{ name }} later">{{ icon("arrow-right", 14) }}</button>
+                  <button type="button" class="button ghost small" data-move="up" aria-label="Move {{ name }} earlier">{{ icon("arrow-left", 16) }}</button>
+                  <button type="button" class="button ghost small" data-move="down" aria-label="Move {{ name }} later">{{ icon("arrow-right", 16) }}</button>
                 </span>
               </div>
               {% if note %}
                 <details class="tile-note" data-photo-issues>
-                  <summary>{{ icon("alert", 13) }} View photo issues</summary>
+                  <summary>{{ icon("alert", 16) }} View photo issues</summary>
                   <div data-photo-issues-content>
                     <h3 id="photo-issues-title-{{ loop.index0 }}">Photo quality</h3>
                     <p class="hint">{{ name }} · {{ note.width }}×{{ note.height }}</p>
@@ -178,7 +181,7 @@
                     it. A <details> so it works with JS off. #}
                 <details class="tile-visual {{ 'is-stale' if photo_analysis.state == 'stale' }}">
                   <summary>
-                    <span class="tile-visual-head">{{ icon("wand", 13) }} Gemini sees</span>
+                    <span class="tile-visual-head">{{ icon("wand", 16) }} Gemini sees</span>
                     <span class="tile-visual-text">{{ visual }}</span>
                   </summary>
                 </details>
@@ -193,16 +196,18 @@
                 </div>
               {% endif %}
               <label class="tile-foot">
-                <input type="checkbox" name="delete_photo" value="{{ name }}"> {{ icon("trash", 14) }} Delete on save
+                <input type="checkbox" name="delete_photo" value="{{ name }}"> {{ icon("trash", 16) }} Delete on save
               </label>
             </li>
           {% endfor %}
         </ol>
-        <p class="hint" style="margin-top: var(--space-3);">
+        <p class="hint mt-3">
           Drag a photo, or use the arrows, to change the order. Ticked photos are deleted when you save.
           You can also give any line its own photo on the Build screen.
         </p>
-        <button type="submit" class="button primary" style="margin-top: var(--space-3);">{{ icon("save", 17) }} Save photo changes</button>
+        <button type="submit" class="button primary mt-3"
+                data-swap="#product-notices, #photo-step-body, #product-rail-card, #product-save-status"
+                data-mark-clean>{{ icon("save", 18) }} Save photo changes</button>
       </div>
     {% elif not is_new %}
       <div class="empty-state">
@@ -235,9 +240,9 @@
             <div class="row">
               <h3>Photo understanding</h3>
               {% if photo_analysis.state == 'fresh' %}
-                <span class="analysis-status success">{{ icon("check", 13) }} Current</span>
+                <span class="analysis-status success">{{ icon("check", 16) }} Current</span>
               {% elif photo_analysis.state == 'stale' %}
-                <span class="analysis-status warning">{{ icon("alert", 13) }} Refresh needed</span>
+                <span class="analysis-status warning">{{ icon("alert", 16) }} Refresh needed</span>
               {% else %}
                 <span class="analysis-status muted">Not analyzed</span>
               {% endif %}
@@ -248,7 +253,7 @@
 
         {% if photo_analysis.state == 'stale' %}
           <div class="analysis-alert">
-            {{ icon("alert", 17) }}
+            {{ icon("alert", 18) }}
             <span>The overall context needs updating. Saved descriptions of unchanged photos will be reused.</span>
           </div>
         {% endif %}
@@ -259,7 +264,7 @@
             <textarea name="group_summary" rows="4" form="photo-summary-form">{{ photo_analysis.group_summary }}</textarea>
           </label>
           <div class="analysis-meta">
-            <span>{{ icon("image", 14) }} {{ photo_analysis.photos|length }} described</span>
+            <span>{{ icon("image", 16) }} {{ photo_analysis.photos|length }} described</span>
             {% if photo_analysis.updated_at %}<span>Updated {{ photo_analysis.updated_at[:10] }}</span>{% endif %}
             {% if photo_analysis.model %}<span>{{ photo_analysis.model }}</span>{% endif %}
           </div>
@@ -274,15 +279,17 @@
           {% if photo_analysis.group_summary %}
             <button type="submit" class="button small" form="photo-summary-form"
                     data-pending-label="Saving…"
-                    data-pending-message="Saving your corrected summary…">
-              {{ icon("save", 15) }} <span class="btn-label">Save summary</span>
+                    data-pending-message="Saving your corrected summary…"
+                    data-mark-clean>
+              {{ icon("save", 16) }} <span class="btn-label">Save summary</span>
             </button>
           {% endif %}
           {% if photo_analysis.image_count %}
             <button type="submit" class="button primary small" form="photo-analysis-form"
                     data-pending-label="Analyzing…"
-                    data-pending-message="Gemini is reviewing the photos. Keep this page open.">
-              {{ icon("wand", 15) }}
+                    data-pending-message="Gemini is reviewing the photos. Keep this page open."
+                    data-busy-guard="analyze">
+              {{ icon("wand", 16) }}
               <span class="btn-label">{{ 'Update photo context' if photo_analysis.state != 'missing' else 'Analyze photos' }}</span>
             </button>
           {% endif %}
@@ -302,7 +309,7 @@
                       formaction="{{ url_for('product_photo_summary_archive', slug=slug) }}"
                       data-pending-label="Saving…"
                       data-pending-message="Saving this photo summary for future use…">
-                {{ icon("folder", 15) }} <span class="btn-label">Save for future</span>
+                {{ icon("folder", 16) }} <span class="btn-label">Save for future</span>
               </button>
             </div>
           </div>
@@ -331,16 +338,16 @@
                             name="summary_pick" value="{{ loop.index0 }}"
                             data-pending-label="Restoring…"
                             data-pending-message="Restoring the saved photo summary…">
-                      {{ icon("upload", 14) }} <span class="btn-label">Use</span>
+                      {{ icon("upload", 16) }} <span class="btn-label">Use</span>
                     </button>
                     <button type="submit" class="button small danger" form="photo-summary-library-form"
                             formaction="{{ url_for('product_photo_summary_delete', slug=slug) }}"
                             name="summary_pick" value="{{ loop.index0 }}"
                             data-pending-label="Deleting…"
                             data-pending-message="Deleting the saved photo summary…"
-                            onclick="return confirm('Delete this saved photo summary? This cannot be undone.');"
+                            data-confirm="Delete this saved photo summary? This cannot be undone."
                             aria-label="Delete {{ entry.get('name', 'saved photo summary') }}">
-                      {{ icon("trash", 14) }} <span class="btn-label visually-hidden">Delete</span>
+                      {{ icon("trash", 16) }} <span class="btn-label visually-hidden">Delete</span>
                     </button>
                   </div>
                 </div>
@@ -368,6 +375,7 @@
       </div>
       </details>
     {% endif %}
+    </div>
 
     <div class="step-nav">
       <button type="button" class="button" data-wizard-back>{{ icon("arrow-left", 16) }} Back</button>
@@ -380,7 +388,7 @@
   <!-- ================================================ step 3 — details -->
   <section class="step">
     <div class="step-head">
-      <h2>{{ steps[2][0] }} <span class="chip" style="vertical-align: middle;">optional</span></h2>
+      <h2>{{ steps[2][0] }} <span class="chip align-middle">optional</span></h2>
       <p>Skip all of this and you still get a reel. Fill in what you know — the script gets more specific with every answer.</p>
     </div>
 
@@ -538,10 +546,12 @@
     </details>
 
     <div class="step-nav">
-      <button type="submit" class="button primary">
-        {{ icon("save", 17) }} {{ "Create product" if is_new else "Save" }}
+      <button type="submit" class="button primary"
+              {% if not is_new %}data-swap="#product-notices, #photo-step-body, #product-rail-card, #product-save-status" data-mark-clean{% endif %}>
+        {{ icon("save", 18) }} {{ "Create product" if is_new else "Save" }}
       </button>
       <button type="button" class="button" data-wizard-back>{{ icon("arrow-left", 16) }} Back</button>
+      <span id="product-save-status" class="hint" role="status">{% if notice %}{{ notice }}{% endif %}</span>
       <div class="spacer"></div>
       <span class="step-count">Step 3 of 3</span>
       {% if not is_new %}
@@ -555,7 +565,7 @@
         open. Name and price follow the fields as you type (see the script
         below); everything else reflects what is saved. #}
     <aside class="workspace-rail product-rail" aria-label="Product summary">
-      <section class="card">
+      <section class="card" id="product-rail-card">
         <div class="product-rail-cover">
           {% if photos %}
             {% if photos[0]|is_clip %}
@@ -574,18 +584,20 @@
           <s class="muted" data-rail-field="old_price">{{ data.get('old_price', '') }}</s>
         </p>
         <div class="row product-rail-chips">
-          <span class="chip">{{ icon("image", 13) }} {{ photos|length if photos else 0 }} photo{{ '' if photos and photos|length == 1 else 's' }}</span>
+          <span class="chip">{{ icon("image", 16) }} {{ photos|length if photos else 0 }} photo{{ '' if photos and photos|length == 1 else 's' }}</span>
           {% if photo_notes %}
-            <span class="chip chip-warn">{{ icon("alert", 13) }} {{ photo_notes|length }} with issues</span>
+            <span class="chip chip-warn">{{ icon("alert", 16) }} {{ photo_notes|length }} with issues</span>
           {% endif %}
           {% if photo_analysis and photo_analysis.state == 'fresh' %}
-            <span class="chip">{{ icon("wand", 13) }} Analyzed</span>
+            <span class="chip">{{ icon("wand", 16) }} Analyzed</span>
           {% elif photo_analysis and photo_analysis.state == 'stale' %}
-            <span class="chip chip-warn">{{ icon("wand", 13) }} Refresh analysis</span>
+            <span class="chip chip-warn">{{ icon("wand", 16) }} Refresh analysis</span>
           {% endif %}
         </div>
         <div class="product-rail-actions">
-          <button type="submit" class="button primary">{{ icon("save", 17) }} Save</button>
+          <button type="submit" class="button primary"
+                  data-swap="#product-notices, #photo-step-body, #product-rail-card, #product-save-status"
+                  data-mark-clean>{{ icon("save", 18) }} Save</button>
           <a class="button" href="{{ url_for('build_form', slug=slug) }}">{{ icon("play", 16) }} Build a reel</a>
         </div>
         <p class="hint">Save first — Build opens a new page.</p>
@@ -607,11 +619,10 @@
       if (target) target.textContent = event.target.value || (event.target.name === 'name_en' ? {{ slug|tojson }} : '');
     });
     /* The manage panel is a closed <details>; a jump to it should open it. */
-    form.querySelectorAll('a[href="#manage-product"]').forEach(function (link) {
-      link.addEventListener('click', function () {
-        var manage = document.getElementById('manage-product');
-        if (manage) manage.open = true;
-      });
+    form.addEventListener('click', function (event) {
+      if (!event.target.closest('a[href="#manage-product"]')) return;
+      var manage = document.getElementById('manage-product');
+      if (manage) manage.open = true;
     });
   })();
 </script>
@@ -622,12 +633,17 @@
       The form= attribute avoids invalid nested forms while keeping the actions
       exactly where the user is reviewing the photos. #}
   <form id="photo-analysis-form" method="post"
-        action="{{ url_for('product_photos_analyze', slug=slug) }}">
+        action="{{ url_for('product_photos_analyze', slug=slug) }}"
+        data-enhance data-swap="#photo-step-body, #product-notices, #product-rail-card"
+        data-busy-guard="analyze">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}"></form>
   <form id="photo-summary-form" method="post"
-        action="{{ url_for('product_photo_summary_save', slug=slug) }}">
+        action="{{ url_for('product_photo_summary_save', slug=slug) }}"
+        data-enhance data-swap="#photo-step-body, #product-notices, #product-rail-card"
+        data-mark-clean>
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}"></form>
-  <form id="photo-summary-library-form" method="post">
+  <form id="photo-summary-library-form" method="post"
+        data-enhance data-swap="#photo-step-body, #product-notices, #product-rail-card">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}"></form>
 
   {#  Outside the edit form on purpose: nesting forms is invalid HTML, and
@@ -635,50 +651,51 @@
       because it is harmless; delete asks for the name to be typed, because
       it throws away the photos and every fact entered here, and nothing in
       this tool has an undo.                                              #}
-  <details class="section workspace-after" id="manage-product" style="margin-top: var(--space-7);" {% if manage_open %}open{% endif %}>
+  <details class="section workspace-after mt-7" id="manage-product" {% if manage_open %}open{% endif %}>
     <summary>{{ icon("sliders", 18) }} Manage product <span class="summary-note">duplicate or delete</span>{{ icon("chevron-down", 18, "chev") }}</summary>
   <section class="section-body stack">
     <div class="section-label">Manage this product</div>
 
     <div class="card">
-      <div class="row-between" style="align-items: flex-start; gap: var(--space-4);">
+      <div class="row-between align-start gap-4">
         <div>
           <h3>Make a copy</h3>
-          <p class="hint" style="margin-top: var(--space-2);">
+          <p class="hint mt-2">
             Same details, same photos, new folder — the quickest way to add the next
             item in a range. Finished videos are not copied.
           </p>
         </div>
       </div>
       <form method="post" action="{{ url_for('product_duplicate', slug=slug) }}"
-            class="row" style="margin-top: var(--space-4); align-items: flex-end;">
+            class="row mt-4 align-end"
+            data-enhance data-swap="#product-notices, #manage-product">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
-        <label style="flex: 1; min-width: 14rem;">New folder name <span class="label-hint">leave blank for {{ slug }}-copy</span>
+        <label class="grow-field">New folder name <span class="label-hint">leave blank for {{ slug }}-copy</span>
           <input type="text" name="new_slug" placeholder="{{ slug }}-copy" pattern="[a-z0-9\-]*" autocomplete="off">
         </label>
-        <button type="submit" class="button">{{ icon("layers", 17) }} Duplicate</button>
+        <button type="submit" class="button">{{ icon("layers", 18) }} Duplicate</button>
       </form>
     </div>
 
     <div class="card danger-zone">
       <div>
         <h3>Delete this product</h3>
-        <p class="hint" style="margin-top: var(--space-2);">
+        <p class="hint mt-2">
           Removes <strong>{{ slug }}</strong>, its photos, its details and its saved scripts.
           This cannot be undone.
         </p>
       </div>
       <form method="post" action="{{ url_for('product_delete', slug=slug) }}"
-            class="row" style="margin-top: var(--space-4); align-items: flex-end;">
+            class="row mt-4 align-end">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
-        <label style="flex: 1; min-width: 14rem;">Type <code>{{ slug }}</code> to confirm
+        <label class="grow-field">Type <code>{{ slug }}</code> to confirm
           <input type="text" name="confirm_slug" autocomplete="off" placeholder="{{ slug }}"
                  required pattern="{{ slug }}" title="Type {{ slug }} exactly to delete this product.">
         </label>
-        <label class="checkbox" style="margin-bottom: var(--space-2);">
+        <label class="checkbox mb-2">
           <input type="checkbox" name="delete_outputs"> Also delete its finished videos
         </label>
-        <button type="submit" class="button danger">{{ icon("trash", 17) }} Delete</button>
+        <button type="submit" class="button danger">{{ icon("trash", 18) }} Delete</button>
       </form>
     </div>
   </section>

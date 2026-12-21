@@ -4,6 +4,7 @@ edge-tts>=7.4.2      # free Microsoft neural voices; includes required Sec-MS-GE
 gTTS>=2.5.0          # optional second TTS option
 requests>=2.31.0     # Gemini/local script + TTS calls, and the stock photo finder
 Flask>=3.0           # local web UI: python -m reelfactory serve
+pywebview>=5.0       # standalone desktop window: python -m reelfactory desktop
 
 # Only needed to run the test suite:  python -m pytest
 pytest>=8.0

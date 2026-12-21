@@ -3,6 +3,7 @@
     python -m reelfactory script  products/my-rack          preview the copy
     python -m reelfactory photos  products/my-rack -q rack  fetch free stock photos
     python -m reelfactory build   products/my-rack          render videos
+    python -m reelfactory import  catalog.csv --write       create products from a sheet
     python -m reelfactory plan    products --start tomorrow generate a schedule
     python -m reelfactory queue                             see what is scheduled
     python -m reelfactory run                               render + publish what is due
@@ -12,6 +13,7 @@ from __future__ import annotations
 from . import telemetry
 
 import argparse
+import json
 import os
 import dataclasses
 import shutil
@@ -21,7 +23,7 @@ import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import ai_script
+from . import ai_script, desktop, paths
 from . import calendar as cal
 from . import local_script
 from . import hosted_script
@@ -35,13 +37,14 @@ from .gemini import GeminiError
 from .local_llm import LocalLLMError
 from .stock import StockError
 from .render import (
-    ASPECTS, PRESET_CRF, RenderError, Shot, end_card as make_end_card, is_video, photo_notes,
-    plan as plan_shots, probe_photos, render,
+    ASPECTS, PRESET_CRF, RenderError, Shot, WHATSAPP_MAX_BYTES, WHATSAPP_WARN_SECONDS,
+    end_card as make_end_card, is_video, photo_notes, plan as plan_shots, probe_photos, render,
+    whatsapp_size,
 )
 from .runner import Runner
 from .voice import TTSError
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = paths.default_workspace()
 TTS_CHOICES = ["edge", "gtts", "gemini", "elevenlabs", "silent"]
 SCRIPT_CHOICES = ["template", "ai", "local", "inception"]
 PRESETS = list(PRESET_CRF)
@@ -103,6 +106,12 @@ def main(argv=None) -> int:
     b.add_argument("--out", default=str(ROOT / "out"))
     b.add_argument("--keep-temp", action="store_true", help="keep intermediates for debugging")
 
+    im = sub.add_parser("import", help="create products from a CSV/TSV catalog (preview unless --write)")
+    im.add_argument("file", help="a .csv or .tsv file, one product per row")
+    im.add_argument("--products", default=str(ROOT / "products"), help="where product folders go")
+    im.add_argument("--write", action="store_true",
+                    help="create the product folders; without it nothing is written")
+
     p = sub.add_parser("plan", help="generate calendar entries for a set of products")
     p.add_argument("products", nargs="+")
     p.add_argument("--start", default="tomorrow", help="'today', 'tomorrow' or YYYY-MM-DD")
@@ -142,6 +151,13 @@ def main(argv=None) -> int:
     w.add_argument("--port", type=int, default=5000)
     w.add_argument("--debug", action="store_true")
 
+    d = sub.add_parser("desktop", help="launch Reel Factory in a standalone desktop window")
+    d.add_argument("--workspace", help="writable folder for brand.yaml, products, and outputs")
+    d.add_argument("--brand")
+    d.add_argument("--products")
+    d.add_argument("--out")
+    d.add_argument("--debug", action="store_true")
+
     args = ap.parse_args(argv)
     try:
         return DISPATCH[args.cmd](args)
@@ -161,6 +177,8 @@ def _render_flags(parser) -> None:
                          help="override the quality the preset chose. Lower is better "
                               "and bigger: 16 is excellent, 23 is a rough draft.")
     parser.add_argument("--no-music", action="store_true")
+    parser.add_argument("--whatsapp", action="store_true", dest="whatsapp_safe",
+                         help="WhatsApp-ready export: 720p, capped bitrate, aimed at under 16 MB")
     parser.add_argument("--template", default=None, choices=templates.available(),
                          help="visual look, overriding product.yaml and brand.yaml")
     parser.add_argument("--visual-effects", default=None, choices=list(effects.PRESETS),
@@ -312,6 +330,40 @@ def cmd_photos(args) -> int:
     return 0
 
 
+def cmd_import(args) -> int:
+    """Preview a catalog, and create its products only with --write."""
+    from . import importer
+    path = Path(args.file)
+    if not path.is_file():
+        raise FileNotFoundError(f"No catalog file at {path}")
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError(f"{path.name} is not UTF-8 text. Save it as 'CSV UTF-8' and try again.") from None
+    root = Path(args.products)
+    rows = importer.parse_catalog(text, importer.existing_slugs(root))
+    bad = [r for r in rows if not r.ok]
+    for row in rows:
+        if row.ok:
+            print(f"  ok    row {row.line:<4} {row.slug:<32} {row.name}")
+        else:
+            print(f"  !!    row {row.line:<4} {row.slug or '(no slug)':<32} {'; '.join(row.errors)}")
+    print()
+    print(f"  {len(rows) - len(bad)} valid, {len(bad)} with problems")
+    if bad:
+        print("  nothing was written. Fix the rows marked !! and run again.", file=sys.stderr)
+        return 1
+    if not args.write:
+        print("  preview only. Add --write to create these products.")
+        return 0
+    created = importer.write_products(rows, root)
+    for spec in created:
+        print(f"  created {spec.parent}")
+    print()
+    print(f"  {len(created)} product(s) created. Add photos to each photos/ folder before building.")
+    return 0
+
+
 def _photo_progress(photo, path, error) -> None:
     if error:
         print(f"   skipped {photo.source} {photo.key}: {error}", file=sys.stderr)
@@ -434,6 +486,11 @@ def cmd_run(args) -> int:
 
 
 def cmd_serve(args) -> int:
+    paths.prepend_bundled_bin()
+    ws, brand_path, products_root, out_root = paths.resolve_workspace_paths(
+        brand=args.brand, products=args.products, out=args.out,
+    )
+    paths.activate_workspace(ws)
     try:
         from .web.app import create_app
     except ImportError as exc:
@@ -441,7 +498,7 @@ def cmd_serve(args) -> int:
             "The web UI needs Flask. Run:  pip install Flask   (or pip install -r requirements.txt)"
         ) from exc
     app = create_app(
-        brand_path=Path(args.brand), products_root=Path(args.products), out_root=Path(args.out)
+        brand_path=brand_path, products_root=products_root, out_root=out_root
     )
     if args.host in ("0.0.0.0", "::") or os.environ.get("REELFACTORY_ALLOW_LAN") == "1":
         app.config["ALLOW_LAN"] = True
@@ -545,7 +602,7 @@ def _script_tag(source: str, intent: str = "") -> str:
 
 @telemetry.traced('Build reel')
 def build_one(prod: Product, brand: Brand, lang: str, aspects, outroot: Path, args,
-              segments=None, variant_tag: str = "", photo_names=None):
+              segments=None, variant_tag: str = "", photo_names=None, writer: str | None = None):
     """Render every requested aspect ratio of one product in one language.
 
     Pass `segments` to render an exact script -- the web UI does this when the
@@ -556,6 +613,11 @@ def build_one(prod: Product, brand: Brand, lang: str, aspects, outroot: Path, ar
     instead of cycling through the product's photos in order. The web UI's
     script editor shows a thumbnail per line and sends this, so what you saw
     beside each line is what that line is rendered over.
+
+    `writer` names who drafted `segments` (template/ai/local/inception) for
+    the per-video creative record; it defaults to ``args.script``. The
+    background queue passes the writer recorded at review time, because by
+    then the script is fixed text and ``args.script`` no longer describes it.
 
     `variant_tag` (e.g. "_v2") is folded into the video filename only, so
     the web UI can build one video per script version someone picked from
@@ -613,7 +675,7 @@ def build_one(prod: Product, brand: Brand, lang: str, aspects, outroot: Path, ar
             picks = render_photos(prod, draft, photo_names)
         written += _render_variant(
             prod, brand, lang, aspects, outroot, args, tpl, draft, tag,
-            photo_names=picks,
+            photo_names=picks, writer=writer,
         )
     return written
 
@@ -632,7 +694,9 @@ def _describe(prod: Product, tpl, segments) -> None:
 
 @telemetry.traced('Render version')
 def _render_variant(prod: Product, brand: Brand, lang: str, aspects, outroot: Path,
-                    args, tpl, segments, variant_tag: str = "", photo_names=None):
+                    args, tpl, segments, variant_tag: str = "", photo_names=None,
+                    writer: str | None = None):
+    whatsapp = bool(getattr(args, "whatsapp_safe", False))
     tmp = Path(tempfile.mkdtemp(prefix=f"rf_{prod.slug}_{lang}_"))
     outdir = outroot / prod.slug
     outdir.mkdir(parents=True, exist_ok=True)
@@ -667,6 +731,13 @@ def _render_variant(prod: Product, brand: Brand, lang: str, aspects, outroot: Pa
         )
         if bpm:
             print(f"   cuts pulled onto the beat at {bpm:g} bpm")
+        if whatsapp:
+            runtime = sum(shot_lens) - tpl.transition_seconds * max(0, len(shot_lens) - 1)
+            print(f"   WhatsApp-ready export: 720p, sized to stay under "
+                  f"{WHATSAPP_MAX_BYTES // (1024 * 1024)} MB")
+            if runtime > WHATSAPP_WARN_SECONDS:
+                _warn(args, f"This video runs {runtime:.0f}s. WhatsApp Status plays only the first "
+                            f"{WHATSAPP_WARN_SECONDS:.0f}s; trim the script if it is meant for Status.")
         track = voice.concat(clips, tmp / "voice.wav", pauses)
         photos = _shot_photos(prod, len(segments), photo_names)
         use_end_card = tpl.end_card and (not prod.collection_members or segments[-1].role == "cta")
@@ -689,6 +760,9 @@ def _render_variant(prod: Product, brand: Brand, lang: str, aspects, outroot: Pa
             if getattr(args, "preview", False):
                 scale = min(1.0, 640 / max(w, h))
                 w, h = max(2, round(w * scale / 2) * 2), max(2, round(h * scale / 2) * 2)
+            if whatsapp:
+                # Subtitles and the end card are laid out at the delivered size.
+                w, h = whatsapp_size(w, h)
             tag = aspect.replace(":", "x")
             ass = subtitles.write(
                 tmp / f"text_{tag}.ass",
@@ -704,7 +778,8 @@ def _render_variant(prod: Product, brand: Brand, lang: str, aspects, outroot: Pa
                 # whichever photo the cycle happened to reach.
                 card = make_end_card(w, h, tmp, brand.secondary_color)
                 shots[-1] = Shot(card, shots[-1].duration, still=True)
-            dest = _free_path(outdir, f"{prod.slug}_{lang}{variant_tag}_{tag}", ".mp4")
+            suffix = "_wa" if whatsapp else ""
+            dest = _free_path(outdir, f"{prod.slug}_{lang}{variant_tag}_{tag}{suffix}", ".mp4")
             print(f"   rendering {aspect} -> {dest.name}")
             staging = None
             try:
@@ -722,6 +797,7 @@ def _render_variant(prod: Product, brand: Brand, lang: str, aspects, outroot: Pa
                     crf=getattr(args, "crf", None),
                     template=tpl,
                     accent_times=accent_at,
+                    whatsapp_safe=whatsapp,
                 )
                 os.replace(staging, dest)
             except BaseException:
@@ -731,6 +807,16 @@ def _render_variant(prod: Product, brand: Brand, lang: str, aspects, outroot: Pa
                 if staging is not None:
                     staging.unlink(missing_ok=True)
             written.append(dest)
+            if whatsapp and dest.stat().st_size > WHATSAPP_MAX_BYTES:
+                _warn(args, f"{dest.name} came out at {dest.stat().st_size / (1024 * 1024):.1f} MB, over "
+                            "WhatsApp's 16 MB limit; a shorter script will fit.")
+            if not getattr(args, "preview", False):
+                creative = {
+                    "template": tpl.name, "lang": lang, "aspect": aspect, "variant_tag": variant_tag,
+                    "writer": writer if writer is not None else getattr(args, "script", "template"),
+                    "whatsapp_safe": whatsapp,
+                }
+                _write_claims(dest, prod, brand, lang, segments, variant_tag, creative)
             if getattr(args, "preview_results", None) is not None:
                 args.preview_results.append({
                     "path": dest, "lang": lang, "aspect": aspect,
@@ -755,6 +841,32 @@ def _render_variant(prod: Product, brand: Brand, lang: str, aspects, outroot: Pa
         else:
             shutil.rmtree(tmp, ignore_errors=True)
     return written
+
+
+def _warn(args, message: str) -> None:
+    """Print a non-fatal note; the web UI also collects it via ``args.warnings``."""
+    print(f"   warning: {message}")
+    notes = getattr(args, "warnings", None)
+    if isinstance(notes, list) and message not in notes:
+        notes.append(message)
+
+
+def _write_claims(video: Path, prod: Product, brand: Brand, lang: str, segments, variant_tag: str,
+                  creative: dict | None = None) -> None:
+    """`<video>.claims.json`: what this video's script claimed, checked
+    against the product facts (fact_check.py), plus the creative choices it
+    was made with (look, writer, language, shape, version, WhatsApp size) so
+    Growth can line results up against them. A sidecar, not part of the
+    returned file list, and advisory: failing to write it never fails a
+    finished render."""
+    from . import fact_check
+    run = {"lang": lang, "variant_tag": variant_tag, "creative": creative or {},
+           "segments": [{"role": s.role, "vo": s.vo, "overlay": s.overlay} for s in segments]}
+    try:
+        atomic_text(video.with_suffix(".claims.json"), json.dumps(
+            fact_check.claims_manifest(prod, brand, [run]), ensure_ascii=False, indent=2))
+    except (OSError, TypeError, ValueError) as exc:
+        print(f"   note: could not write the claims record ({exc})")
 
 
 def _shot_photos(prod: Product, count: int, photo_names=None):
@@ -860,12 +972,24 @@ def _expand(paths):
     return out
 
 
+def cmd_desktop(args) -> int:
+    return desktop.launch(
+        workspace=args.workspace,
+        brand_path=args.brand,
+        products_root=args.products,
+        out_root=args.out,
+        debug=args.debug,
+    )
+
+
 DISPATCH = {
     "script": cmd_script,
     "photos": cmd_photos,
+    "import": cmd_import,
     "build": cmd_build,
     "plan": cmd_plan,
     "queue": cmd_queue,
     "run": cmd_run,
     "serve": cmd_serve,
+    "desktop": cmd_desktop,
 }

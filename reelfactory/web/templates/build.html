@@ -98,10 +98,13 @@
 
 {% macro scene_actions() %}
   <div class="scene-actions">
-    <button type="button" class="button small" data-edit-scene hidden>{{ icon("image", 15) }} Edit scene</button>
+    <button type="button" class="button small" data-edit-scene hidden>{{ icon("image", 16) }} Edit scene</button>
+    {#  Hidden until build-rail.js runs: with JS off there is nothing to play
+        the sample in, and a dead button is worse than none. #}
+    <button type="button" class="button ghost small" data-listen-scene hidden aria-label="Listen to this line with the selected voice">{{ icon("play", 16) }} Listen</button>
     <button type="button" class="button ghost small" data-move-scene="up" aria-label="Move scene earlier">↑</button>
     <button type="button" class="button ghost small" data-move-scene="down" aria-label="Move scene later">↓</button>
-    <button type="button" class="button ghost small seg-remove" data-remove-row aria-label="Remove this line">{{ icon("trash", 15) }}</button>
+    <button type="button" class="button ghost small seg-remove" data-remove-row aria-label="Remove this line">{{ icon("trash", 16) }}</button>
   </div>
 {% endmacro %}
 
@@ -156,16 +159,32 @@
             </li>
           </template>
 
-          <div class="row" style="margin-top: var(--space-4);">
+          <div class="row mt-4">
             <button type="button" class="button small" data-add-row="{{ key }}">
-              {{ icon("plus", 15) }} Add a line
+              {{ icon("plus", 16) }} Add a line
             </button>
             <button type="button" class="button small" data-add-video="{{ key }}" hidden>
-              {{ icon("film", 15) }} Add video scene
+              {{ icon("film", 16) }} Add video scene
             </button>
             <span class="hint">Use ↑ / ↓ to reorder scenes with their words and images. Choose a photo beside each line; unchosen photos stay out of this video.</span>
           </div>
 
+{% endmacro %}
+
+{% macro fact_notes(lang, facts) %}
+  {#  Advisory claim check (fact_check.py). Server-rendered so it is there
+      with JavaScript off; build-rail.js refreshes the same list as lines are
+      edited. It never blocks Build: a number can be true and simply not
+      entered in the product yet. #}
+  {% set issues = facts.issues if facts else [] %}
+  <div class="fact-notes" data-fact-notes data-lang="{{ lang }}" aria-live="polite" {% if not issues %}hidden{% endif %}>
+    <p class="fact-notes-head">{{ icon("alert", 16) }} <strong>Check these claims</strong> <span class="hint">Advisory — you can still build.</span></p>
+    <ul data-fact-list>
+      {% for issue in issues %}
+        <li data-kind="{{ issue.kind }}">{% if issue.scene %}<span class="tabular">Scene {{ '%02d'|format(issue.scene) }}</span> · {{ 'Voice' if issue.field == 'vo' else 'On screen' }}: {% endif %}{{ issue.message }}</li>
+      {% endfor %}
+    </ul>
+  </div>
 {% endmacro %}
 
 {% macro script_editor() %}
@@ -173,11 +192,11 @@
       build from exactly these words. A second button asks the writer for a
       fresh draft instead, optionally with a note about what to change.     #}
   <div id="script-preview">
-    <div class="row script-toolbar" style="margin-bottom: var(--space-4);">
+    <div class="row script-toolbar mb-4">
       <button type="button" class="button" data-open-script-tool="save-script-panel" hidden>{{ icon("save", 16) }} Save a version</button>
       <button type="button" class="button" data-open-script-tool="rewrite-script-panel" hidden>{{ icon("wand", 16) }} Rewrite with instructions</button>
     </div>
-    <div class="tabbed script-languages" data-start-tab="{{ request.form.get('_ui_tab', '0') }}">
+    <div class="tabbed script-languages" id="script-languages" data-start-tab="{{ request.form.get('_ui_tab', '0') }}">
       {% if previews|length > 1 %}
         <div class="tabs" role="tablist" aria-label="Script language">
           {% for prev in previews %}
@@ -188,18 +207,19 @@
       {% endif %}
       {% for prev in previews %}
         <section class="card tab-panel" id="script-panel-{{ prev.lang }}" {% if previews|length > 1 %}role="tabpanel" aria-labelledby="script-tab-{{ prev.lang }}"{% endif %}>
-          <div class="card-head" style="margin-bottom: var(--space-4);">
+          <div class="card-head mb-4">
             <h3>{{ lang_names.get(prev.lang, prev.lang|upper) }}</h3>
-            <span class="chip">{{ icon("list", 13) }} <span class="line-count">{{ prev.segments|length }}</span> lines</span>
+            <span class="chip">{{ icon("list", 16) }} <span class="line-count">{{ prev.segments|length }}</span> lines</span>
           </div>
 
-          <p class="hint" style="margin-bottom: var(--space-4);">
+          <p class="hint mb-4">
             <strong>Voice says</strong> is spoken aloud. <strong>On screen</strong> is burned into
             the picture, so keep it short. The photo beside each line is the one that
             line is shown over — change it and the video changes with it.
           </p>
 
           {{ editable_rows(prev.lang, prev.segments) }}
+          {{ fact_notes(prev.lang, prev.facts) }}
 
           <section class="reel-preview" data-reel-preview data-lang="{{ prev.lang }}" hidden aria-label="{{ lang_names.get(prev.lang, prev.lang) }} reel preview">
             <div class="row-between">
@@ -227,51 +247,63 @@
               <p class="hint" data-preview-end-card hidden>This scene uses a brand end card. Choose Classic in video settings to show its picture instead.</p>
             </div>
           </section>
-          <details class="reveal" style="margin-top: var(--space-4);">
+          <details class="reveal mt-4">
             <summary>{{ icon("chevron-down", 15, "chev") }} Facebook caption</summary>
             <pre class="caption-pre">{{ prev.caption }}</pre>
-            <p class="hint" style="margin-top: var(--space-2);">The caption is written from the product details — edit those to change it.</p>
+            <p class="hint mt-2">The caption is written from the product details — edit those to change it.</p>
           </details>
         </section>
       {% endfor %}
     </div>
 
     <div class="script-tools">
-      <details class="section" id="save-script-panel" {% if save_name or script_saved or error %}open{% endif %}>
+      <details class="section" id="save-script-panel" {% if save_name or script_saved or save_error or error %}open{% endif %}>
         <summary>{{ icon("save", 18) }} Save a version {{ icon("chevron-down", 18, "chev") }}</summary>
         <div class="section-body">
-        <div class="row-between" style="align-items: flex-start;">
+        <div class="row-between align-start">
           <div>
             <h3>Save this script for future use</h3>
-            <p class="hint" style="margin-top: var(--space-2);">
+            <p class="hint mt-2">
               It stays with <strong>{{ slug }}</strong>, including every edited line, extra instructions, and image order. Save each version with a name to keep it for later.
             </p>
           </div>
         </div>
-        <label style="margin-top: var(--space-4);">Name this script
-          <input type="text" name="save_name" value="{{ save_name|default('') }}" placeholder="e.g. punchy hook, formal tone" maxlength="80">
+        <label class="mt-4">Name this script
+          <input type="text" name="save_name" value="{{ save_name|default('') }}" placeholder="e.g. punchy hook, formal tone" maxlength="80" data-guard-ignore>
         </label>
-        <button type="submit" class="button" style="margin-top: var(--space-3);"
-                formaction="{{ url_for('script_save', slug=slug) }}" id="save-btn" formnovalidate>
-          {{ icon("save", 17) }} <span class="btn-label">Save to this product</span>
+        <button type="submit" class="button mt-3"
+                formaction="{{ url_for('script_save', slug=slug) }}" id="save-btn" formnovalidate
+                data-swap="#save-script-panel, #saved-scripts" data-mark-clean>
+          {{ icon("save", 18) }} <span class="btn-label">Save to this product</span>
         </button>
+        {% if save_error %}
+          <div class="notice warn mt-3" role="alert" data-scroll-result>
+            {{ icon("alert", 18) }}
+            <div class="notice-body">{{ save_error }}</div>
+          </div>
+        {% elif script_saved %}
+          <div class="notice ok mt-3" role="status" data-scroll-result data-draft-saved>
+            {{ icon("check-circle", 18) }}
+            <div class="notice-body"><strong>Saved.</strong> "{{ script_saved }}" will be here next time under <strong>Saved scripts</strong>.</div>
+          </div>
+        {% endif %}
         </div>
       </details>
 
       <details class="section rewrite-box" id="rewrite-script-panel" {% if steer or error %}open{% endif %}>
         <summary>{{ icon("wand", 18) }} Rewrite with instructions {{ icon("chevron-down", 18, "chev") }}</summary>
         <div class="section-body">
-        <div class="row-between" style="align-items: flex-start;">
+        <div class="row-between align-start">
           <div>
             <h3>What would you like to change?</h3>
-            <p class="hint" style="margin-top: var(--space-2);">
+            <p class="hint mt-2">
                 Say what should change. The writer receives the original draft shown above, your instructions,
                 product and brand details, audience, tone, target length, and available photo notes and scene choices.
                 <strong>Save first if you want to keep the current version.</strong>
             </p>
           </div>
         </div>
-        <label style="margin-top: var(--space-4);">Rewrite writer
+        <label class="mt-4">Rewrite writer
           <select name="rewrite_writer" id="rewrite-writer" aria-describedby="rewrite-writer-help">
             {% for writer in script_choices %}
               <option value="{{ writer }}" {% if writer == chosen.script %}selected{% endif %}>{{ script_names.get(writer, writer) }}</option>
@@ -279,33 +311,36 @@
           </select>
         </label>
         <p class="hint" id="rewrite-writer-help">Choose Gemini, Inception or Local model to follow instructions. Cloud writers use their configured API key; Local model needs your local server running. Built-in only varies fixed wording.</p>
-        <label style="margin-top: var(--space-4);">What should change? <span class="label-hint">optional</span>
+        <label class="mt-4">What should change? <span class="label-hint">optional</span>
           <textarea name="steer" rows="2"
                     placeholder="Keep the opening, make the rest shorter, and use conversational Hindi.">{{ steer|default('', true) }}</textarea>
         </label>
-        <div class="row" style="margin-top: var(--space-3);">
+        <div class="row mt-3">
           <button type="submit" class="button" formaction="{{ url_for('script_preview', slug=slug) }}"
-                  id="rewrite-btn" formnovalidate>
-            {{ icon("wand", 17) }} <span class="btn-label">Write a new draft</span>
+                  id="rewrite-btn" formnovalidate
+                  data-swap="#script-step-body, #rail-preview-region" data-busy-guard="write">
+            {{ icon("wand", 18) }} <span class="btn-label">Write a new draft</span>
           </button>
           {% if previews|length > 1 %}
             {% for prev in previews %}
               <button type="submit" class="button" name="rewrite_lang" value="{{ prev.lang }}"
-                      formaction="{{ url_for('script_preview', slug=slug) }}" formnovalidate>
+                      formaction="{{ url_for('script_preview', slug=slug) }}" formnovalidate
+                      data-swap="#script-step-body, #rail-preview-region" data-busy-guard="write">
                 Recreate {{ lang_names.get(prev.lang, prev.lang) }} only
               </button>
             {% endfor %}
           {% endif %}
           <button type="submit" class="button" formaction="{{ url_for('script_variants', slug=slug) }}"
-                  id="variants-btn" formnovalidate>
-            {{ icon("layers", 17) }} <span class="btn-label">See {{ variant_count }} versions to compare</span>
+                  id="variants-btn" formnovalidate
+                  data-swap="#script-step-body, #rail-preview-region" data-busy-guard="write">
+            {{ icon("layers", 18) }} <span class="btn-label">See {{ variant_count }} versions to compare</span>
           </button>
         </div>
         </div>
       </details>
     </div>
 
-      <p class="hint" style="margin-top: var(--space-4);">
+      <p class="hint mt-4">
         These exact words get built — the writer is not asked again.
       </p>
   </div>
@@ -320,7 +355,7 @@
       single editable script; pick more than one anywhere and confirming
       builds a separate video per version instead.                        #}
   <div id="version-picker">
-    <p class="hint" style="margin-bottom: var(--space-5);">
+    <p class="hint mb-5">
       Read each version and tick the ones worth keeping, then confirm below.
       Tick just one per language to keep editing it before building; tick several
       to build a video from each and compare the results. Prefer none of them?
@@ -336,7 +371,7 @@
               <input type="checkbox" name="pick_{{ lang }}" value="{{ version_idx }}" {% if (version_picks is defined and version_idx|string in version_picks.get(lang, [])) or (version_picks is not defined and version_idx == 0) %}checked{% endif %}>
               <div class="version-card-head">
                 <span class="version-name"><span class="mark">{{ icon("check", 12) }}</span> Version {{ loop.index }}</span>
-                <span class="chip">{{ icon("list", 13) }} {{ segs|length }} lines</span>
+                <span class="chip">{{ icon("list", 16) }} {{ segs|length }} lines</span>
               </div>
               <ol class="script-segments">
                 {% for seg in segs %}
@@ -366,9 +401,10 @@
       </div>
     {% endfor %}
 
-    <div class="build-cta" style="margin-top: var(--space-2);">
+    <div class="build-cta mt-2">
       <button type="submit" class="button primary large" id="pick-btn"
-              formaction="{{ url_for('script_pick', slug=slug) }}" formnovalidate>
+              formaction="{{ url_for('script_pick', slug=slug) }}" formnovalidate
+              data-swap="#script-step-body, #rail-preview-region">
         {{ icon("check", 18) }} <span class="btn-label">Use the ticked versions</span>
       </button>
     </div>
@@ -388,24 +424,37 @@
       </div>
     </div>
     {% for item in multi %}
-      <div class="card" style="margin-top: var(--space-4);">
-        <div class="card-head" style="margin-bottom: var(--space-3);">
+      <div class="card mt-4">
+        <div class="card-head mb-3">
           <h3>{{ lang_names.get(item.lang, item.lang|upper) }} — Version {{ item.version }}</h3>
-          <span class="chip">{{ icon("list", 13) }} <span class="line-count">{{ item.segments|length }}</span> lines</span>
+          <span class="chip">{{ icon("list", 16) }} <span class="line-count">{{ item.segments|length }}</span> lines</span>
         </div>
         <input type="hidden" name="build_versions" value="{{ item.lang }}:{{ item.idx }}">
         {{ editable_rows(item.lang, item.segments, 'ver' ~ item.idx ~ '_') }}
       </div>
     {% endfor %}
-    <button type="submit" class="button" formaction="{{ url_for('script_compare', slug=slug) }}" formnovalidate>
+    <button type="submit" class="button" formaction="{{ url_for('script_compare', slug=slug) }}" formnovalidate
+            data-swap="#script-step-body, #rail-preview-region">
       Change selected versions
     </button>
-    <details class="section" id="save-script-panel" {% if save_name or script_saved or error %}open{% endif %}>
+    <details class="section" id="save-script-panel" {% if save_name or script_saved or save_error or error %}open{% endif %}>
       <summary>{{ icon("save", 18) }} Save selected versions {{ icon("chevron-down", 18, "chev") }}</summary>
       <div class="section-body">
-        <label>Name these scripts<input type="text" name="save_name" value="{{ save_name|default('') }}" maxlength="80" placeholder="e.g. October openings"></label>
+        <label>Name these scripts<input type="text" name="save_name" value="{{ save_name|default('') }}" maxlength="80" placeholder="e.g. October openings" data-guard-ignore></label>
         <p class="hint">Each selected version is saved separately with its version number, edited words and media. Load one from Saved scripts to continue editing later.</p>
-        <button type="submit" class="button" id="save-btn" formaction="{{ url_for('script_save', slug=slug) }}" formnovalidate>{{ icon("save", 16) }} <span class="btn-label">Save selected versions</span></button>
+        <button type="submit" class="button" id="save-btn" formaction="{{ url_for('script_save', slug=slug) }}" formnovalidate
+                data-swap="#save-script-panel, #saved-scripts" data-mark-clean>{{ icon("save", 16) }} <span class="btn-label">Save selected versions</span></button>
+        {% if save_error %}
+          <div class="notice warn mt-3" role="alert" data-scroll-result>
+            {{ icon("alert", 18) }}
+            <div class="notice-body">{{ save_error }}</div>
+          </div>
+        {% elif script_saved %}
+          <div class="notice ok mt-3" role="status" data-scroll-result data-draft-saved>
+            {{ icon("check-circle", 18) }}
+            <div class="notice-body"><strong>Saved.</strong> "{{ script_saved }}" will be here next time under <strong>Saved scripts</strong>.</div>
+          </div>
+        {% endif %}
       </div>
     </details>
   </div>
@@ -428,7 +477,7 @@
 </div>
 
 {% if collection_names %}
-<div class="notice" style="margin-bottom: var(--space-5);">
+<div class="notice mb-5">
   <div class="notice-body">
     <strong>Collection reel · {{ collection_names|length }} products</strong>
     <p>{{ collection_names|join(' · ') }}</p>
@@ -436,19 +485,33 @@
 </div>
 {% endif %}
 
-{% if queued %}
-  <div class="notice ok" role="status" data-scroll-result style="margin-bottom: var(--space-5);">{{ icon("check-circle", 18) }}<div class="notice-body"><strong>Added to the background render queue.</strong> <a href="{{ url_for('render_jobs.page') }}">View renders</a></div></div>
+{% if reopened_job %}
+  <div class="notice mb-5" role="status">
+    {{ icon("info", 18) }}
+    <div class="notice-body">
+      <strong>Reopened from the render queue.</strong> This is the exact script and settings of
+      “{{ reopened_job.name }}” (queued <time class="tabular" datetime="{{ reopened_job.created_at }}">{{ reopened_job.created_at }}</time>).
+      Nothing is saved until you build, queue or save a version.
+      {% if reopened_missing %}
+        <p class="mt-2"><strong>Missing media:</strong> {{ reopened_missing|join(', ') }} {{ 'was' if reopened_missing|length == 1 else 'were' }} deleted from this product since the job was queued. Those scenes show the default photo instead; choose a picture for them before building.</p>
+      {% endif %}
+    </div>
+  </div>
 {% endif %}
 {% if error %}
-  {#  Shared by every route on this page -- building, writing a script,
-      saving one -- so the label stays generic rather than always claiming
-      "the build" failed when what actually failed was e.g. saving a
-      script with no name. #}
-  <div class="notice warn" role="alert" style="margin-bottom: var(--space-5);">
+  {#  Shared by route-level errors (e.g. unreadable product.yaml). #}
+  <div class="notice warn mb-5" role="alert">
     {{ icon("alert", 18) }}
     <div class="notice-body"><strong>Something went wrong.</strong> {{ error }}</div>
   </div>
 {% endif %}
+{% if build_warnings %}
+  <div class="notice warn mb-5" role="status">
+    {{ icon("alert", 18) }}
+    <div class="notice-body">{% for message in build_warnings %}<p>{{ message }}</p>{% endfor %}</div>
+  </div>
+{% endif %}
+<div id="build-done-region">
 {% if just_built %}
   {#  The end of the job, not a filename. Everything needed to actually post
       the thing is here: the video playing, the caption ready to copy, and the
@@ -476,7 +539,7 @@
               <span class="file-name">{{ name }}</span>
               <a class="button small" download
                  href="{{ url_for('output_file', slug=slug, filename=name) }}">
-                {{ icon("download", 15) }} Save
+                {{ icon("download", 16) }} Save
               </a>
               <button type="button" class="button small" data-reveal-output="{{ name }}">Reveal in Explorer</button>
               <button type="button" class="button small" data-copy-path="out/{{ slug }}/{{ name }}">Copy path</button>
@@ -488,10 +551,10 @@
 
     {% for cap in built_captions %}
       <div class="done-caption">
-        <div class="row-between" style="margin-bottom: var(--space-2);">
-          <div class="section-label" style="margin-bottom: 0;">Caption to paste with it</div>
+        <div class="row-between mb-2">
+          <div class="section-label mb-0">Caption to paste with it</div>
           <button type="button" class="button small" data-copy-target="caption-{{ loop.index0 }}">
-            {{ icon("save", 15) }} <span class="btn-label">Copy</span>
+            {{ icon("save", 16) }} <span class="btn-label">Copy</span>
           </button>
         </div>
         <pre class="caption-pre" id="caption-{{ loop.index0 }}">{{ cap.text }}</pre>
@@ -499,21 +562,7 @@
     {% endfor %}
   </section>
 {% endif %}
-{% if script_saved %}
-  <div class="notice ok" role="status" style="margin-bottom: var(--space-5);">
-    {{ icon("check-circle", 18) }}
-    <div class="notice-body"><strong>Saved.</strong> "{{ script_saved }}" will be here next time under <strong>Use a saved script</strong>.</div>
-  </div>
-{% endif %}
-{% if script_deleted %}
-  <div class="notice"><div class="notice-body">Saved script deleted. Your current work is still here.</div></div>
-{% endif %}
-{% if scripts_cleared %}
-  <div class="notice"><div class="notice-body">All saved scripts for this product cleared. Your current draft is still here.</div></div>
-{% endif %}
-{% if script_cleared %}
-  <div class="notice"><div class="notice-body">Current draft cleared. You can write a new script or load a saved one.</div></div>
-{% endif %}
+</div>
 
 {# Landing here after writing a script should drop you on the script step,
    not back at the top asking the same questions again. #}
@@ -524,9 +573,11 @@
     action= here "Build video" clicked right after picking a version would
     silently re-submit to script/pick instead of building anything.        #}
 <form method="post" action="{{ url_for('build_run', slug=slug) }}" class="wizard workspace-layout" id="build-form"
-      data-free-nav novalidate
+      data-enhance data-free-nav novalidate
       data-photo-url="{{ url_for('product_photo', slug=slug, filename='__NAME__') }}"
       data-scene-upload-url="{{ url_for('scene_media_upload', slug=slug) }}"
+      data-tts-sample-url="{{ url_for('tts_sample', slug=slug) }}"
+      data-fact-check-url="{{ url_for('script_fact_check', slug=slug) }}"
       data-product-slug="{{ slug }}"
       data-hook-url="/products/{{ slug }}/script/hooks"
       data-ai-video-url="{{ url_for('ai_video.jobs', slug=slug) }}"
@@ -541,7 +592,7 @@
   <input type="hidden" name="_reviewed_flow" value="1">
 
   {% if research_brief %}
-  <section class="section" style="padding: 20px; margin-bottom: 20px;">
+  <section class="section pad-5 mb-5">
     <h3>Research brief</h3>
     <p>{{ research_brief.angle }}</p>
     <p class="hint">{{ research_brief.sources|length }} saved sources. Choose an AI writer to use this direction; the built-in writer uses fixed patterns.</p>
@@ -594,7 +645,7 @@
       <div class="choice-grid">
         {% for l in langs %}
           <label class="choice">
-            <span class="mark">{{ icon("check", 13) }}</span>
+            <span class="mark">{{ icon("check", 16) }}</span>
             <span class="choice-body">
               <span class="choice-title">{{ lang_names.get(l, l|upper) }}</span>
               <span class="choice-note">{{ lang_notes.get(l, "") }}</span>
@@ -613,7 +664,7 @@
       <div class="choice-grid">
         {% for s in script_choices %}
           <label class="choice">
-            <span class="mark">{{ icon("check", 13) }}</span>
+            <span class="mark">{{ icon("check", 16) }}</span>
             <span class="choice-body">
               <span class="choice-title">{{ script_names.get(s, s) }}</span>
               <span class="choice-note">{{ script_notes.get(s, "") }}</span>
@@ -644,19 +695,24 @@
           <summary>More script actions {{ icon("chevron-down", 15, "chev") }}</summary>
         <button type="submit" class="button small" formnovalidate
                 formaction="{{ url_for('script_clear', slug=slug) }}"
-                onclick="return confirm('Clear the current draft and comparisons? Unsaved edits will be lost. Your saved scripts will stay.');">
+                data-confirm="Clear the current draft and comparisons? Unsaved edits will be lost. Your saved scripts will stay."
+                data-swap="#script-step-body, #rail-preview-region">
           Clear current draft
         </button>
         </details>
       {% endif %}
     </div>
 
-    <div class="row" style="margin: 12px 0;">
+    <div class="row my-3">
       <button type="button" class="button small" data-generate-hooks>Generate 3 hooks</button>
       <span class="hint" data-hook-status role="status" aria-live="polite"></span>
     </div>
     <div class="hook-variants-panel" data-hook-panel hidden></div>
 
+    <div id="script-step-body">
+    {% if script_cleared %}
+      <div class="notice mb-4" role="status"><div class="notice-body">Current draft cleared. You can write a new script or load a saved one.</div></div>
+    {% endif %}
     {% if versions %}
       <input type="hidden" name="steer" value="{{ steer|default('', true) }}">
       {{ version_picker(versions) }}
@@ -668,13 +724,15 @@
         <div class="icon-circle">{{ icon("wand", 26) }}</div>
         <h3>No script yet</h3>
         <p>Write one now and you can edit every line before spending a couple of minutes on the render.</p>
-        <div class="row" style="justify-content: center;">
+        <div class="row justify-center">
           <button type="submit" class="button primary large" id="preview-btn"
-                  formaction="{{ url_for('script_preview', slug=slug) }}" formnovalidate>
+                  formaction="{{ url_for('script_preview', slug=slug) }}" formnovalidate
+                  data-swap="#script-step-body, #rail-preview-region" data-busy-guard="write">
             {{ icon("wand", 18) }} <span class="btn-label">Write the script</span>
           </button>
           <button type="submit" class="button large" id="variants-btn"
-                  formaction="{{ url_for('script_variants', slug=slug) }}" formnovalidate>
+                  formaction="{{ url_for('script_variants', slug=slug) }}" formnovalidate
+                  data-swap="#script-step-body, #rail-preview-region" data-busy-guard="write">
             {{ icon("layers", 18) }} <span class="btn-label">Write {{ variant_count }} versions to compare</span>
           </button>
         </div>
@@ -688,13 +746,16 @@
     <p class="hint" data-draft-status role="status" aria-live="polite"></p>
     {% if previews %}
       <button type="submit" class="button" id="missing-script-btn" name="write_missing" value="1"
-              formaction="{{ url_for('script_preview', slug=slug) }}" formnovalidate hidden>
+              formaction="{{ url_for('script_preview', slug=slug) }}" formnovalidate hidden
+              data-swap="#script-step-body, #rail-preview-region" data-busy-guard="write">
         Write missing language scripts
       </button>
     {% endif %}
+    </div>
 
-    {% if saved_scripts %}
-      <details class="section" style="margin-top: var(--space-4);" {% if saved_scripts_open %}open{% endif %}>
+    <div id="saved-scripts">
+    {% if saved_scripts or saved_error or script_deleted or scripts_cleared %}
+      <details class="section mt-4" id="saved-scripts-panel" {% if saved_scripts_open or saved_error or script_deleted or scripts_cleared %}open{% endif %}>
         <summary>
           {{ icon("folder", 18) }} Saved scripts for {{ slug }}
           <span class="summary-note">
@@ -703,18 +764,28 @@
           {{ icon("chevron-down", 18, "chev") }}
         </summary>
         <div class="section-body">
+          {% if saved_error %}
+            <div class="notice warn mb-3" role="alert" data-scroll-result><div class="notice-body">{{ saved_error }}</div></div>
+          {% elif script_deleted %}
+            <div class="notice mb-3" role="status"><div class="notice-body">Saved script deleted. Your current work is still here.</div></div>
+          {% elif scripts_cleared %}
+            <div class="notice mb-3" role="status"><div class="notice-body">All saved scripts for this product cleared. Your current draft is still here.</div></div>
+          {% endif %}
+          {% if saved_scripts %}
           <details class="reveal script-management">
             <summary>Manage saved scripts {{ icon("chevron-down", 15, "chev") }}</summary>
           <button type="submit" class="button small danger" formnovalidate
                   formaction="{{ url_for('script_saved_clear', slug=slug) }}"
-                  onclick="return confirm('Clear ALL saved scripts for this product in every language? This cannot be undone. Your current draft will stay.');">
-            {{ icon("trash", 14) }} Clear all saved scripts
+                  data-confirm="Clear ALL saved scripts for this product in every language? This cannot be undone. Your current draft will stay."
+                  data-swap="#saved-scripts">
+            {{ icon("trash", 16) }} Clear all saved scripts
           </button>
           </details>
+          {% endif %}
           {% for lang, entries in saved_scripts.items() %}
             {% for entry in entries %}
               <div class="row-between">
-                <div style="min-width: 0;">
+                <div class="min-w-0">
                   <strong>{{ entry.name }}</strong>
                   <span class="muted small">
                     — {{ lang_names.get(lang, lang|upper) }}
@@ -722,20 +793,22 @@
                     · saved {{ entry.saved_at }}
                   </span>
                 </div>
-                <div class="row" style="flex-wrap: nowrap;">
+                <div class="row nowrap">
                   <button type="submit" class="button small" formnovalidate
                           formaction="{{ url_for('script_load', slug=slug) }}"
                           name="load_pick" value="{{ lang }}:{{ loop.index0 }}"
-                          {% if previews or versions or multi %}onclick="return confirm('Load this saved script and replace the current draft on screen?');"{% endif %}>
-                    {{ icon("upload", 14) }} Load
+                          data-confirm="Load this saved script and replace the current draft on screen?"
+                          data-confirm-when="draft"
+                          data-swap="#script-step-body, #saved-scripts, #rail-preview-region">
+                    {{ icon("upload", 16) }} Load
                   </button>
                   <button type="submit" class="button small danger" formnovalidate
                           formaction="{{ url_for('script_saved_delete', slug=slug) }}"
                           name="delete_pick" value="{{ lang }}:{{ loop.index0 }}"
-                          data-confirm-message="Delete the saved script &quot;{{ entry.name }}&quot;? This cannot be undone."
-                          onclick="return confirm(this.dataset.confirmMessage);"
+                          data-confirm="Delete the saved script &quot;{{ entry.name }}&quot;? This cannot be undone."
+                          data-swap="#saved-scripts"
                           aria-label="Delete {{ entry.name }}">
-                    {{ icon("trash", 14) }}
+                    {{ icon("trash", 16) }}
                   </button>
                 </div>
               </div>
@@ -744,6 +817,7 @@
         </div>
       </details>
     {% endif %}
+    </div>
 
     <div class="step-nav">
       <button type="button" class="button" data-wizard-back>{{ icon("arrow-left", 16) }} Back</button>
@@ -771,7 +845,7 @@
       <div class="choice-grid">
         {% for a in aspects %}
           <label class="choice">
-            <span class="mark">{{ icon("check", 13) }}</span>
+            <span class="mark">{{ icon("check", 16) }}</span>
             <span class="choice-body">
               <span class="choice-title">{{ a }}</span>
               <span class="choice-note">{{ aspect_notes.get(a, "") }}</span>
@@ -848,6 +922,10 @@
         <label class="checkbox">
           <input type="checkbox" name="no_music" {% if chosen.no_music %}checked{% endif %}> Skip background music
         </label>
+        <label class="checkbox">
+          <input type="checkbox" name="whatsapp_safe" {% if chosen.whatsapp_safe %}checked{% endif %}> WhatsApp-ready size (&le; 16 MB)
+        </label>
+        <p class="hint">720p with a capped bitrate, so WhatsApp sends it without re-compressing. WhatsApp Status plays only the first 30 seconds.</p>
       </div>
     </details>
 
@@ -875,17 +953,17 @@
     <details class="section card" id="render-presets">
       <summary>Saved render presets {{ icon("chevron-down", 18, "chev") }}</summary>
       <p class="hint">Reuse language, shape, voice, speed, music and look settings across products. Scripts and media stay in this editor.</p>
-      <label>Preset<select id="render-preset-choice"><option value="">Choose a preset</option></select></label>
-      <div class="row" style="flex-wrap: wrap; margin: 12px 0;">
+      <label>Preset<select id="render-preset-choice" data-guard-ignore><option value="">Choose a preset</option></select></label>
+      <div class="row wrap my-3">
         <button type="button" class="button small" data-preset-action="apply">Apply settings</button>
         <button type="button" class="button small" data-preset-action="export">Export JSON</button>
         <button type="button" class="button small danger" data-preset-action="delete">Delete preset</button>
       </div>
-      <label>New preset name<input id="render-preset-name" maxlength="80" placeholder="My vertical reels"></label>
-      <div class="row" style="flex-wrap: wrap; margin: 12px 0;">
+      <label>New preset name<input id="render-preset-name" maxlength="80" placeholder="My vertical reels" data-guard-ignore></label>
+      <div class="row wrap my-3">
         <button type="button" class="button small" data-preset-action="save">Save current settings</button>
         <label class="button small" for="render-preset-import">Import JSON</label>
-        <input id="render-preset-import" type="file" accept="application/json,.json" class="visually-hidden">
+        <input id="render-preset-import" type="file" accept="application/json,.json" class="visually-hidden" data-guard-ignore>
       </div>
       <p id="render-preset-status" class="hint" role="status" aria-live="polite"></p>
     </details>
@@ -911,6 +989,7 @@
       steps. The summary and both submit buttons keep their ids, so the page
       script finds them wherever they live. #}
   <aside class="workspace-rail" aria-label="Preview and build">
+    <div id="rail-preview-region">
     {% set rail = previews[0] if previews else None %}
     {% if rail and rail.segments %}
       {% set first = rail.segments[0] %}
@@ -957,6 +1036,7 @@
         <div class="row"><button type="button" class="button small" data-stage-play aria-pressed="false">Play</button><input type="range" min="0" max="0" value="0" step="1" data-stage-scrubber aria-label="Scene scrubber"><span class="hint tabular" data-stage-duration>0:00</span></div><nav class="rail-strip" data-rail-strip aria-label="Jump to a scene"></nav>
       </section>
     {% endif %}
+    </div>
 
     <section class="card rail-build">
       <div class="section-label">This build</div>
@@ -970,6 +1050,7 @@
         <dt>Look</dt><dd data-review="template">—</dd>
         <dt>Visual effects</dt><dd data-review="visual-effects">—</dd>
         <dt>Music</dt><dd data-review="music">—</dd>
+        <dt>WhatsApp size</dt><dd data-review="whatsapp">{{ "On · 720p, under 16 MB" if chosen.whatsapp_safe else "Off" }}</dd>
       </dl>
 
       {#  Building is gated on the Review step: the rail shows the summary on
@@ -980,18 +1061,28 @@
         Review &amp; build {{ icon("arrow-right", 16) }}
       </button>
       <div class="build-cta">
-        <button type="submit" class="button primary large" id="build-btn" {% if not previews and not multi %}disabled{% endif %}>
+        <button type="submit" class="button primary large" id="build-btn" {% if not previews and not multi %}disabled{% endif %}
+                data-swap="#build-done-region, #outputs-region" data-land="#done" data-focus="#done h2"
+                data-busy-guard="build" data-mark-clean>
           {{ icon("play", 18) }}
           <span class="btn-label">{{ "Build %d videos"|format(multi|length * chosen.aspect|length) if multi else "Build video" }}</span>
         </button>
-        <button type="submit" class="button" id="queue-btn" formaction="{{ url_for('build_queue', slug=slug) }}" {% if not previews and not multi %}disabled{% endif %}>
+        <button type="submit" class="button" id="queue-btn" formaction="{{ url_for('build_queue', slug=slug) }}" {% if not previews and not multi %}disabled{% endif %}
+                data-swap="#queue-status-slot" data-mark-clean>
           {{ icon("list", 18) }} <span class="btn-label">Queue in background</span>
         </button>
+      </div>
+      <div id="queue-status-slot" class="mt-3">
+        {% if queued %}
+          <div class="notice ok" role="status" data-scroll-result data-draft-saved>{{ icon("check-circle", 18) }}<div class="notice-body"><strong>Added to the background render queue.</strong> <a href="{{ url_for('render_jobs.page') }}">View renders</a></div></div>
+        {% elif queue_error %}
+          <div class="notice warn" role="alert" data-scroll-result>{{ icon("alert", 18) }}<div class="notice-body">{{ queue_error }}</div></div>
+        {% endif %}
       </div>
 
       <div class="build-progress" id="build-progress">
         <div class="spinner" aria-hidden="true"></div>
-        <div style="flex: 1; min-width: 0;">
+        <div class="grow">
           <div><strong id="progress-label">Working…</strong> <span class="tabular muted" id="progress-time"></span></div>
           <div class="bar" role="progressbar" aria-label="Build in progress"></div>
         </div>
@@ -1005,30 +1096,31 @@
 <!-- ==================================================== results -->
 
 
+<div id="outputs-region">
 <details class="section output-library" {% if just_deleted or delete_failed %}open{% endif %}>
   <summary>{{ icon("film", 18) }} Finished videos and captions <span class="summary-note">{{ outputs|length }} files</span>{{ icon("chevron-down", 18, "chev") }}</summary>
 <section aria-labelledby="outputs-heading" class="section-body" id="outputs" {% if just_deleted or delete_failed %}data-scroll-result{% endif %}>
-  <div class="row-between" style="margin-bottom: var(--space-3);">
-    <div class="section-label" id="outputs-heading" style="margin-bottom: 0;">Finished files</div>
+  <div class="row-between mb-3">
+    <div class="section-label mb-0" id="outputs-heading">Finished files</div>
     {% if outputs %}
       {#  Not disabled by default: with no checkboxes ticked the server just
           does nothing (an empty getlist), so a plain HTML button that always
           works is safer than one only JS knows how to enable. #}
       <button type="submit" form="delete-form" class="button small danger" id="delete-btn"
-              onclick="return confirm('Delete the selected file(s)? This cannot be undone -- rebuild the video to get it back.');">
-        {{ icon("trash", 15) }} <span class="btn-label">Delete selected</span>
+              data-confirm="Delete the selected file(s)? This cannot be undone -- rebuild the video to get it back.">
+        {{ icon("trash", 16) }} <span class="btn-label">Delete selected</span>
       </button>
     {% endif %}
   </div>
 
   {% if just_deleted %}
-    <div class="notice ok" role="status" style="margin-bottom: var(--space-4);">
+    <div class="notice ok mb-4" role="status">
       {{ icon("check-circle", 18) }}
       <div class="notice-body">Deleted {{ just_deleted|join(', ') }}.</div>
     </div>
   {% endif %}
   {% if delete_failed %}
-    <div class="notice warn" role="alert" style="margin-bottom: var(--space-4);">
+    <div class="notice warn mb-4" role="alert">
       {{ icon("alert", 18) }}
       <div class="notice-body">
         <strong>Could not delete {{ delete_failed|join(', ') }}.</strong>
@@ -1041,7 +1133,8 @@
     {#  Its own form, separate from the wizard above: deleting a file has
         nothing to do with building one, and keeping them apart means a
         stray Enter keypress in this list can never submit the build.      #}
-    <form method="post" action="{{ url_for('output_delete', slug=slug) }}" id="delete-form">
+    <form method="post" action="{{ url_for('output_delete', slug=slug) }}" id="delete-form"
+          data-enhance data-swap="#outputs-region">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
       {#  Videos as a thumbnail grid, captions as a short list under them:
           a caption file has nothing to preview, so a full card for it was
@@ -1059,7 +1152,7 @@
             </div>
             <div class="output-actions">
               <a class="button small" href="{{ url_for('output_file', slug=slug, filename=name) }}" download
-                 aria-label="Download {{ name }}">{{ icon("download", 15) }} Save</a>
+                 aria-label="Download {{ name }}">{{ icon("download", 16) }} Save</a>
               <button type="button" class="button small" data-reveal-output="{{ name }}">Reveal in Explorer</button>
               <button type="button" class="button small" data-copy-path="out/{{ slug }}/{{ name }}">Copy path</button>
               <label class="output-select">
@@ -1077,10 +1170,10 @@
             <span class="thumb-empty">{{ icon("list", 16) }}</span>
             <div class="file-meta">
               <div class="file-name">{{ name }}</div>
-              <div class="file-sub">{{ 'Render recipe' if name.endswith('.recipe.json') else 'caption text' }}</div>
+              <div class="file-sub">{{ 'Render recipe' if name.endswith('.recipe.json') else 'Claims check' if name.endswith('.claims.json') else 'caption text' }}</div>
             </div>
             <a class="button small" href="{{ url_for('output_file', slug=slug, filename=name) }}" download
-               aria-label="Download {{ name }}">{{ icon("download", 15) }} Save</a>
+               aria-label="Download {{ name }}">{{ icon("download", 16) }} Save</a>
             <button type="button" class="button small" data-reveal-output="{{ name }}">Reveal in Explorer</button>
             <button type="button" class="button small" data-copy-path="out/{{ slug }}/{{ name }}">Copy path</button>
             <label class="output-select">
@@ -1099,6 +1192,7 @@
   {% endif %}
 </section>
 </details>
+</div>
 
 <script>
   (function () {
@@ -1108,13 +1202,20 @@
     var progressTime = document.getElementById('progress-time');
     var submissionPending = false, frozenControls = [], progressClock = null, pendingLabel = null;
 
-    form.querySelectorAll('[data-open-script-tool]').forEach(function (button) {
-      button.hidden = false;
-      button.addEventListener('click', function () {
-        var panel = document.getElementById(button.dataset.openScriptTool);
-        panel.open = true;
-        panel.querySelector('input, select, textarea').focus();
+    function showScriptToolButtons() {
+      form.querySelectorAll('[data-open-script-tool]').forEach(function (button) {
+        button.hidden = false;
       });
+    }
+    showScriptToolButtons();
+    form.addEventListener('click', function (ev) {
+      var button = ev.target.closest('[data-open-script-tool]');
+      if (!button) return;
+      var panel = document.getElementById(button.dataset.openScriptTool);
+      if (!panel) return;
+      panel.open = true;
+      var firstField = panel.querySelector('input, select, textarea');
+      if (firstField) firstField.focus();
     });
 
     function labelFor(select) {
@@ -1191,6 +1292,7 @@
       var strength = Number(form.querySelector('[name="effect_strength"]').value);
       set('visual-effects', fx.value === 'none' || strength === 0 ? 'None' : labelFor(fx) + ' · ' + Math.round(strength * 100) + '%');
       set('music', form.querySelector('[name="no_music"]').checked ? 'None' : 'Background music, ducked under the voice');
+      set('whatsapp', form.querySelector('[name="whatsapp_safe"]').checked ? 'On · 720p, under 16 MB' : 'Off');
 
       var build = document.getElementById('build-btn');
       var queue = document.getElementById('queue-btn');
@@ -1302,8 +1404,8 @@
       }, 1000);
     }
 
-    window.addEventListener('pageshow', function (event) {
-      if (!event.persisted || !submissionPending) return;
+    function clearRunningState() {
+      if (!submissionPending) return;
       submissionPending = false;
       clearInterval(progressClock);
       frozenControls.forEach(function (entry) { entry.control.disabled = entry.disabled; });
@@ -1313,7 +1415,16 @@
       form.removeAttribute('aria-busy');
       progress.removeAttribute('data-active');
       progressTime.textContent = '';
+    }
+
+    window.addEventListener('pageshow', function (event) {
+      if (!event.persisted || !submissionPending) return;
+      clearRunningState();
       fillReview();
+    });
+
+    document.addEventListener('reel:enhance-settled', function (ev) {
+      if (ev.detail && ev.detail.form === form) clearRunningState();
     });
 
     /* ---------------------------------------- the script editor rows ---- */
@@ -1379,13 +1490,26 @@
     });
 
     function showVoiceOptions() {
-      var selected = form.querySelector('[name="tts"]').value;
+      var tts = form.querySelector('[name="tts"]');
+      if (!tts) return;
+      var selected = tts.value;
       form.querySelectorAll('[data-tts-only]').forEach(function (el) {
         el.hidden = el.getAttribute('data-tts-only') !== selected;
       });
     }
-    form.querySelector('[name="tts"]').addEventListener('change', showVoiceOptions);
+    form.addEventListener('change', function (ev) {
+      if (ev.target && ev.target.name === 'tts') showVoiceOptions();
+    });
     showVoiceOptions();
+
+    document.addEventListener('reel:swapped', function (ev) {
+      if (ev.target && ev.target.id === 'outputs-region') return;
+      clearRunningState();
+      showScriptToolButtons();
+      [].forEach.call(form.querySelectorAll('.segment-rows'), countLines);
+      fillReview();
+      showVoiceOptions();
+    });
 
   })();
 
@@ -1424,20 +1548,22 @@
   /* Delete button: works with zero JS (an empty selection is a harmless
      no-op server-side), this just makes "nothing picked yet" visibly clear. */
   (function () {
-    var delBtn = document.getElementById('delete-btn');
-    var label = delBtn && delBtn.querySelector('.btn-label');
-    var boxes = document.querySelectorAll('.output-check');
-    if (!delBtn || !label || !boxes.length) return;
-    function refresh() {
+    function refreshDelete() {
+      var delBtn = document.getElementById('delete-btn');
+      var label = delBtn && delBtn.querySelector('.btn-label');
+      var boxes = document.querySelectorAll('.output-check');
+      if (!delBtn || !label || !boxes.length) return;
       var n = document.querySelectorAll('.output-check:checked').length;
       delBtn.disabled = n === 0;
       label.textContent = n ? ('Delete ' + n + ' selected') : 'Delete selected';
     }
-    boxes.forEach(function (b) { b.addEventListener('change', refresh); });
+    document.addEventListener('change', function (ev) {
+      if (ev.target && ev.target.classList.contains('output-check')) refreshDelete();
+    });
     // Deleting an export must carry the working editor through the response.
-    document.getElementById('delete-form').addEventListener('submit', function (event) {
-      if (event.defaultPrevented) return;
+    document.addEventListener('submit', function (event) {
       var target = event.target;
+      if (!target || target.id !== 'delete-form' || event.defaultPrevented) return;
       target.querySelectorAll('[data-editor-state]').forEach(function (field) { field.remove(); });
       new FormData(document.getElementById('build-form')).forEach(function (value, name) {
         if (typeof value !== 'string' || name === '_csrf_token') return;
@@ -1446,7 +1572,10 @@
         input.setAttribute('data-editor-state', ''); target.appendChild(input);
       });
     });
-    refresh();
+    document.addEventListener('reel:swapped', function (ev) {
+      if (ev.target && ev.target.id === 'outputs-region') refreshDelete();
+    });
+    refreshDelete();
   })();
 </script>
 

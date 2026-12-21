@@ -93,7 +93,8 @@ def render_page(error=None, status=200):
         postiz_configured=bool(setting(config_root(), "POSTIZ_API_KEY")),
         videos=videos, selected_video=selected_video, selected_caption=selected_caption,
         values=values,
-        default_time=default_time, platforms=PLATFORMS, insights=growth.insights(posts)), status))
+        default_time=default_time, platforms=PLATFORMS, insights=growth.insights(posts),
+        creative_label=growth.creative_label), status))
     response.headers["Cache-Control"] = "no-store"
     return response
 

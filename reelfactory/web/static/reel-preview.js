@@ -3,7 +3,10 @@
   'use strict';
   var form = document.getElementById('build-form');
   if (!form || !window.fetch) return;
-  form.querySelectorAll('[data-reel-preview]').forEach(function (root) {
+
+  function initPreview(root) {
+    if (root.dataset.previewInit === '1') return;
+    root.dataset.previewInit = '1';
     root.hidden = false;
     var lang = root.dataset.lang;
     var panel = root.closest('.tab-panel');
@@ -19,7 +22,7 @@
     var scenes = [], snapshot = null, busy = false, failed = false;
 
     form.addEventListener('preview:cleared', function () {
-      if (busy) return;
+      if (!root.isConnected || busy) return;
       video.pause();
       video.removeAttribute('src');
       video.load();
@@ -80,6 +83,7 @@
       });
     }
     function changed() {
+      if (!root.isConnected) return;
       updatePlayhead();
       if (busy || snapshot === null || failed) return;
       var dirty = stale();
@@ -144,7 +148,6 @@
           button.textContent = 'Scene ' + (index + 1);
           button.addEventListener('click', function () {
             video.pause();
-            // Land inside the shot, beyond the cross-fade from its neighbor.
             var end = scenes[index + 1] ? scenes[index + 1].start : video.duration;
             video.currentTime = Number.isFinite(end) ? (scene.start + end) / 2 : scene.start;
             updatePlayhead();
@@ -168,5 +171,11 @@
         if (succeeded) changed();
       }
     });
-  });
+  }
+
+  function initAll() {
+    form.querySelectorAll('[data-reel-preview]').forEach(initPreview);
+  }
+  initAll();
+  document.addEventListener('reel:swapped', initAll);
 })();

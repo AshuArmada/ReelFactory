@@ -35,9 +35,9 @@
         {% for c in checks %}
           <li data-ok="{{ 'yes' if c.ok else ('no' if c.ok is sameas false else 'maybe') }}">
             <span class="check-mark">
-              {% if c.ok %}{{ icon("check", 14) }}
-              {% elif c.ok is sameas false %}{{ icon("alert", 14) }}
-              {% else %}{{ icon("info", 14) }}{% endif %}
+              {% if c.ok %}{{ icon("check", 16) }}
+              {% elif c.ok is sameas false %}{{ icon("alert", 16) }}
+              {% else %}{{ icon("info", 16) }}{% endif %}
             </span>
             <div>
               <strong>{{ c.label }}</strong>
@@ -56,8 +56,8 @@
         <h1>{{ brand.name }}</h1>
         <p class="subtitle">{{ brand.tagline_en or brand.tagline_hi or "No tagline set yet." }}</p>
         <div class="meta">
-          {% if brand.city %}<span>{{ icon("map-pin", 15) }}{{ brand.city }}</span>{% endif %}
-          {% if brand.phone %}<span>{{ icon("phone", 15) }}{{ brand.phone }}</span>{% endif %}
+          {% if brand.city %}<span>{{ icon("map-pin", 16) }}{{ brand.city }}</span>{% endif %}
+          {% if brand.phone %}<span>{{ icon("phone", 16) }}{{ brand.phone }}</span>{% endif %}
         </div>
       </div>
       <a class="button" href="{{ url_for('brand_edit') }}">{{ icon("pencil", 16) }} Edit brand</a>
@@ -67,7 +67,7 @@
       {{ icon("alert", 18) }}
       <div class="notice-body">
         <strong>Brand settings couldn't be loaded.</strong> {{ brand_error }}
-        <div style="margin-top: var(--space-3);">
+        <div class="mt-3">
           <a class="button small" href="{{ url_for('brand_edit') }}">Fix brand settings</a>
         </div>
       </div>
@@ -84,14 +84,17 @@
   {% endif %}
 
   <section>
-    <div class="page-head" style="margin-bottom: var(--space-5);">
+    <div class="page-head mb-5">
       <div>
         <h2>Your products</h2>
         {% if products %}
           <p class="subtitle">Create a reel for one product, or select a few to feature together.</p>
         {% endif %}
       </div>
-      <a class="button primary" href="{{ url_for('product_new') }}">{{ icon("plus", 18) }} New product</a>
+      <div class="row">
+        <a class="button ghost" href="{{ url_for('product_import') }}">{{ icon("upload", 18) }} Import CSV</a>
+        <a class="button primary" href="{{ url_for('product_new') }}">{{ icon("plus", 18) }} New product</a>
+      </div>
     </div>
 
     {% if not products %}
@@ -140,28 +143,28 @@
               <div class="name-hi">{{ p.name_hi }}</div>
               <div class="facts">
                 {% if p.photos %}
-                  <span class="chip">{{ icon("image", 13) }} {{ '%02d'|format(p.photos|length) }} shots</span>
+                  <span class="chip">{{ icon("image", 16) }} <span class="tabular">{{ p.photos|length }}</span> shot{{ '' if p.photos|length == 1 else 's' }}</span>
                 {% else %}
                   {# A reel needs at least one picture, so say so here rather than
                      letting the build fail two screens later. #}
-                  <span class="chip" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-wash);">
-                    {{ icon("alert", 13) }} needs a photo
+                  <span class="chip chip-warn">
+                    {{ icon("alert", 16) }} needs a photo
                   </span>
                 {% endif %}
-                <span class="chip">{{ icon("list", 13) }} {{ p.usp_en|length }} USP</span>
+                <span class="chip">{{ icon("list", 16) }} <span class="tabular">{{ p.usp_en|length }}</span> USP</span>
                 {% if p.price %}<span class="chip accent">{{ p.price }}</span>{% endif %}
               </div>
             </div>
             <div class="actions">
-              <a class="button small" href="{{ url_for('product_edit', slug=p.slug) }}">{{ icon("pencil", 15) }} Edit</a>
-              <a class="button small {{ 'primary' if p.photos }}" href="{{ url_for('build_form', slug=p.slug) }}">{{ icon("play", 15) }} Build</a>
+              <a class="button small" href="{{ url_for('product_edit', slug=p.slug) }}">{{ icon("pencil", 16) }} Edit</a>
+              <a class="button small {{ 'primary' if p.photos }}" href="{{ url_for('build_form', slug=p.slug) }}">{{ icon("play", 16) }} Build</a>
               {#  Its own tiny form: a copy is a POST (it writes a folder), and
                   keeping it out of any surrounding form means it can never be
                   triggered by a stray Enter somewhere else on the page.     #}
               <form method="post" action="{{ url_for('product_duplicate', slug=p.slug) }}" class="inline-form">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
                 <button type="submit" class="button small ghost" title="Make a copy with the same details and photos">
-                  {{ icon("layers", 15) }} Copy
+                  {{ icon("layers", 16) }} Copy
                 </button>
               </form>
             </div>

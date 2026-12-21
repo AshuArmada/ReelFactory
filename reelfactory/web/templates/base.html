@@ -14,8 +14,10 @@
      while app.js loads. With JS off the class is never set and every step /
      panel simply stays on the page. #}
   <script>document.documentElement.classList.add("js");</script>
+  <script defer src="{{ url_for('static', filename='guard.js') }}"></script>
   <script defer src="{{ url_for('static', filename='page-state.js') }}"></script>
   <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='enhance.js') }}"></script>
 </head>
 <body data-page-key="{% block page_key %}{{ request.path }}{% endblock %}">
   {% from "_icons.html" import icon %}
@@ -23,7 +25,7 @@
 
   <header class="topbar">
     <a class="brand-link" href="{{ url_for('index') }}">
-      <span class="brand-mark">{{ icon("film", 17) }}</span>
+      <span class="brand-mark">{{ icon("film", 18) }}</span>
       <span>Reel Factory</span>
     </a>
     {#  Menu toggle for phones, where six links wrapped into a second sticky
@@ -33,7 +35,6 @@
       {{ icon("list", 18) }}<span>Menu</span>
     </button>
     <a class="queue-pill" href="{{ url_for('render_jobs.page') }}" data-global-queue hidden aria-live="polite"></a>
-    <button class="button ghost" type="button" data-shortcuts-open aria-haspopup="dialog" aria-label="Keyboard shortcuts"><span class="kbd-key">?</span></button>
     <nav aria-label="Primary" id="primary-nav">
       <a href="{{ url_for('index') }}" {% if request.endpoint in ('index', 'product_new', 'product_create', 'product_edit', 'product_update', 'build_form', 'build_run', 'script_preview', 'stock_find', 'stock_search', 'stock_add', 'script_variants', 'script_pick', 'script_compare', 'script_save', 'script_load', 'script_clear', 'script_saved_list', 'script_saved_load', 'script_saved_delete', 'build_queue', 'output_delete', 'collection_create', 'product_repair') %}aria-current="page"{% endif %}>
         {{ icon("boxes", 18) }}<span>Products</span>
@@ -52,8 +53,9 @@
         {{ icon("sliders", 18) }}<span>API settings</span>
       </a>
       <a class="nav-utility" href="{{ url_for('debugger.page') }}" {% if request.endpoint and request.endpoint.startswith('debugger.') %}aria-current="page"{% endif %}>
-        {{ icon("list", 18) }}<span>Debug</span>
+        {{ icon("terminal", 18) }}<span>Debug</span>
       </a>
+      <button class="button ghost nav-shortcuts" type="button" data-shortcuts-open aria-haspopup="dialog" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><span class="kbd-key">?</span></button>
     </nav>
     <script>
       (function () {

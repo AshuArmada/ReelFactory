@@ -7,8 +7,13 @@
   var events = document.getElementById("debug-events");
   var connection = document.getElementById("debug-connection");
   var runs = [];
+  var lastKey = "";
   function draw() {
     var run = runs.find(function (r) { return r.id === select.value; }) || runs[0];
+    var nextKey = run ? JSON.stringify(run) : "";
+    if (nextKey === lastKey) return;
+    lastKey = nextKey;
+    var prevX = window.scrollX, prevY = window.scrollY;
     events.replaceChildren();
     if (!run) { summary.textContent = "No activity yet. Make a change or generate a script in the main tab."; return; }
     summary.textContent = run.status.toUpperCase() + " · " + run.seconds + "s · Reference " + run.id
@@ -22,6 +27,7 @@
       details.textContent = Object.entries(row.details).map(function (pair) { return pair[0] + ": " + pair[1]; }).join(" · ");
       li.append(title, details); events.append(li);
     });
+    window.scrollTo({ left: prevX, top: prevY, behavior: "instant" });
   }
   select.addEventListener("change", draw);
   async function poll() {

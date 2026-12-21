@@ -93,6 +93,48 @@ class Store:
         return data
 
 
+# What a post carries forward from its video's ``.claims.json`` sidecar.
+CREATIVE_KEYS = ("template", "writer", "variant_tag", "lang")
+CREATIVE_DIMENSIONS = (("template", "look"), ("writer", "script writer"), ("variant_tag", "version"))
+WRITER_LABELS = {"ai": "gemini", "local": "local model", "inception": "inception", "template": "template"}
+_SIDECAR_LIMIT = 2 * 1024 * 1024
+
+
+def creative_for(video, out_root):
+    """The creative tags recorded beside ``video`` at render time, or {}.
+
+    Read from ``<video>.claims.json`` (written by the CLI/queue for every
+    final render). Missing, oversized, outside ``out_root`` or malformed all
+    mean "no tags": attribution is a nice-to-have and must never stop a
+    draft from being saved."""
+    from .fact_check import clean_creative
+    try:
+        root = Path(out_root).resolve()
+        sidecar = Path(video).with_suffix(".claims.json").resolve()
+        if not sidecar.is_relative_to(root) or not sidecar.is_file() or sidecar.stat().st_size > _SIDECAR_LIMIT:
+            return {}
+        data = json.loads(sidecar.read_text(encoding="utf-8"))
+        runs = data.get("runs") if isinstance(data, dict) else None
+        for run in runs if isinstance(runs, list) else []:
+            tags = clean_creative(run.get("creative") if isinstance(run, dict) else None)
+            tags = {k: tags[k] for k in CREATIVE_KEYS if k in tags}
+            if tags:
+                return tags
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return {}
+
+
+def creative_label(creative):
+    """``bold · gemini · _v2`` -- the non-empty tags, for a quiet chip."""
+    if not isinstance(creative, dict):
+        return ""
+    bits = [creative.get("template", ""),
+            WRITER_LABELS.get(creative.get("writer", ""), creative.get("writer", "")),
+            creative.get("variant_tag", "")]
+    return " · ".join(str(b) for b in bits if b)
+
+
 def create_draft(store, out_root, values, accounts):
     account = next((x for x in accounts if x["id"] == values.get("account_id")), None)
     if not account:
@@ -117,7 +159,7 @@ def create_draft(store, out_root, values, accounts):
         "display_offset": values.get("display_offset", "+05:30"),
         "scheduled_local": values.get("scheduled_at", ""),
         "visibility": visibility, "made_for_kids": kids, "brief_id": brief_id,
-        "remote_id": "", "error": "", "metrics": []}
+        "remote_id": "", "error": "", "metrics": [], "creative": creative_for(video, out_root)}
     if values.get("draft_id"):
         store.get(values["draft_id"], "post")
         return store.update(values["draft_id"], data, states={"draft", "failed"})
@@ -219,10 +261,47 @@ def insights(posts):
             continue
         rows.sort(key=lambda row: row[0], reverse=True)
         views, winner = rows[0]
+        leads = creative_leads(rows)
+        observed = "".join(
+            f' Among tagged reels, the {lead["dimension"]} "{lead["label"]}" had the highest average '
+            f'latest views ({lead["average"]:g} across {lead["count"]}), ahead of '
+            + ", ".join(f'"{o["label"]}" ({o["average"]:g} across {o["count"]})' for o in lead["others"]) + "."
+            for lead in leads)
+        if leads:
+            observed += (" These are past results on a handful of posts, not a measure of cause; "
+                         "posting time, topic and audience differ between them.")
         result.append({"title": winner["title"], "views": views, "count": len(rows),
             "account": winner["account_name"], "post_id": winner["id"],
+            "creative": winner.get("creative") or {}, "creative_leads": leads,
             "brief": f'Test a new opening inspired by "{winner["title"]}" on {winner["account_name"]}. '
-                     f'It has the highest latest reported views ({views:g}) among {len(rows)} tracked reels on this account. '
-                     'Compare at the same age after publishing before deciding which approach works. '
+                     f'It has the highest latest reported views ({views:g}) among {len(rows)} tracked reels on this account.'
+                     + observed + ' Compare at the same age after publishing before deciding which approach works. '
                      'Keep product facts accurate; change one creative element at a time.'})
     return result
+
+
+def creative_leads(rows):
+    """Per creative dimension, which tagged value has the highest average
+    views among ``rows`` ((views, post) pairs on one account). A dimension is
+    reported only when at least two tagged posts show at least two different
+    values -- otherwise there is nothing to compare. Purely descriptive."""
+    leads = []
+    for key, dimension in CREATIVE_DIMENSIONS:
+        buckets = {}
+        for views, post in rows:
+            value = (post.get("creative") or {}).get(key) if isinstance(post.get("creative"), dict) else None
+            if isinstance(value, str) and value:
+                buckets.setdefault(value, []).append(views)
+        if len(buckets) < 2 or sum(len(v) for v in buckets.values()) < 2:
+            continue
+        ranked = sorted(((sum(v) / len(v), len(v), value) for value, v in buckets.items()),
+                        key=lambda item: (-item[0], item[2]))
+        if ranked[0][0] == ranked[1][0]:
+            continue    # a tie leads nowhere
+        label = (lambda value: WRITER_LABELS.get(value, value)) if key == "writer" else (lambda value: value)
+        top = ranked[0]
+        leads.append({"key": key, "dimension": dimension, "value": top[2], "label": label(top[2]),
+                      "average": round(top[0], 1), "count": top[1],
+                      "others": [{"value": v, "label": label(v), "average": round(a, 1), "count": n}
+                                 for a, n, v in ranked[1:]]})
+    return leads

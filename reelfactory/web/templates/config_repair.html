@@ -18,7 +18,7 @@
 </div>
 
 {% if error %}
-  <div class="notice warn" role="alert" style="margin-bottom: var(--space-5);">
+  <div class="notice warn mb-5" role="alert">
     {{ icon("alert", 18) }}
     <div class="notice-body"><strong>The settings need attention.</strong><br>{{ error }}</div>
   </div>
@@ -27,11 +27,11 @@
 <form method="post" action="{{ url_for('brand_repair') if kind == 'brand' else url_for('product_repair', slug=slug) }}" class="stack">
   <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
   <label>YAML settings
-    <textarea name="source" rows="24" spellcheck="false" style="font-family: var(--font-mono, monospace);">{{ source }}</textarea>
+    <textarea name="source" rows="24" spellcheck="false" class="mono">{{ source }}</textarea>
   </label>
   <p class="hint">Spaces matter in YAML. Keep list items aligned beneath their setting and use <code>key: value</code> pairs.</p>
   <div class="form-actions">
-    <button type="submit" class="button primary">{{ icon("save", 17) }} Validate and save</button>
+    <button type="submit" class="button primary">{{ icon("save", 18) }} Validate and save</button>
     <a class="button ghost" href="{{ url_for('index') }}">Cancel</a>
   </div>
 </form>

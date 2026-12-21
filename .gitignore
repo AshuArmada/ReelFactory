@@ -40,6 +40,10 @@ to_post/
 /growth/
 /render_jobs/
 /ai_video/
+# Catalog previews awaiting confirmation (client product data).
+/.import-staging/
+/.tts-sample-cache/
+.reelfactory-secret-key
 *.log
 .DS_Store
 Thumbs.db
