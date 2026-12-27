@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import sys
 import threading
 from urllib.parse import urlsplit
 import webbrowser
@@ -108,6 +109,12 @@ def has_active_renders(app) -> bool:
         return False
 
 
+def _window_icon(static_dir: Path, platform: str) -> Path | None:
+    # WinForms loads the icon via System.Drawing.Icon, which requires ICO.
+    icon = static_dir / ("favicon.ico" if platform == "win32" else "favicon.svg")
+    return icon if icon.is_file() else None
+
+
 def launch(
     workspace: str | Path | None = None,
     brand_path: str | Path | None = None,
@@ -169,11 +176,12 @@ def launch(
     window.events.loaded += on_loaded
     window.events.closing += on_closing
 
-    icon_svg = paths.bundle_root() / "reelfactory" / "web" / "static" / "favicon.svg"
     try:
         start_kwargs = {"debug": debug}
-        if icon_svg.is_file():
-            start_kwargs["icon"] = str(icon_svg)
+        static_dir = paths.bundle_root() / "reelfactory" / "web" / "static"
+        icon = _window_icon(static_dir, sys.platform)
+        if icon is not None:
+            start_kwargs["icon"] = str(icon)
         try:
             webview.start(**start_kwargs)
         except TypeError:
