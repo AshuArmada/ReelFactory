@@ -6,6 +6,10 @@ from urllib.parse import quote
 
 from ..domain import dotenv
 
+# Replacing a shorter value everywhere would corrupt ordinary text: a KEY
+# setting of "1" must not turn "Rs 1,499" into "Rs [REDACTED],499".
+MIN_SECRET_LENGTH = 4
+
 
 def configured_secrets(*env_paths: Path) -> tuple[str, ...]:
     pairs = list(os.environ.items())
@@ -16,7 +20,7 @@ def configured_secrets(*env_paths: Path) -> tuple[str, ...]:
             pass
     secrets = set()
     for name, value in pairs:
-        if value and re.search(r"KEY|TOKEN|SECRET|PASSWORD", name, re.I):
+        if len(value.strip()) >= MIN_SECRET_LENGTH and re.search(r"KEY|TOKEN|SECRET|PASSWORD", name, re.I):
             secrets.add(value)
             secrets.add(quote(value, safe=""))
             secrets.update(part for part in re.split(r"[,;\s]+", value) if len(part) >= 8)
@@ -43,7 +47,8 @@ _PATTERNS = (
 
 def redact(text: str, secrets: tuple[str, ...] = (), *, preserve_route=False, media_filenames=False) -> str:
     for secret in secrets:
-        text = text.replace(secret, "[REDACTED]")
+        if len(secret.strip()) >= MIN_SECRET_LENGTH:
+            text = text.replace(secret, "[REDACTED]")
     text = re.sub(r"(?i)([?&](?:key|api_key|token)=)[^&\s]+", r"\1[REDACTED]", text)
     for pattern in _PATTERNS:
         text = re.sub(pattern, "[REDACTED]", text)

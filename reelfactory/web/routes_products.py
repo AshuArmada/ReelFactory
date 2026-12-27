@@ -478,4 +478,3 @@ def register(app, ctx):
                 )
             shutil.copytree(draft, target)
         return redirect(url_for("build_form", slug=slug))
-

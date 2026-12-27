@@ -130,3 +130,65 @@ def test_csv_neutralizes_spreadsheet_formulas(growth_client, project):
         scheduled_at="2035-01-01", status="published", metrics=[{"label": "Views", "value": 1, "date": "today"}]))
     data = client.get("/growth/analytics.csv").get_data(as_text=True)
     assert "'=HYPERLINK(bad)" in data and "'@bad" in data
+
+
+def saved_research(project, rows):
+    return growth.Store(project).add("research", {"query": "storage", "source": "news", "days": 7,
+                                                 "searched_at": growth.now(), "results": rows})
+
+
+SOURCES = [{"title": title, "url": f"https://source.test/{title}", "publisher": "Publisher", "published": "today",
+            "summary": "Tidy rooms"} for title in ("First", "Second")]
+
+
+@pytest.mark.parametrize("writer,error", [
+    ("ai", web.gemini.GeminiError), ("local", web.local_llm.LocalLLMError),
+    ("inception", web.hosted_script.HostedScriptError)])
+@pytest.mark.parametrize("stage", ["setup", "call"])
+def test_suggest_provider_errors_render_as_400(growth_client, project, monkeypatch, writer, error, stage):
+    client, _ = growth_client
+    row = saved_research(project, SOURCES)
+
+    def fail(*_):
+        raise error("The writer is not available.")
+
+    monkeypatch.setattr(web, "_suggest_caller", fail if stage == "setup" else lambda *_: fail)
+    page = client.post("/growth/suggest", data={"product": "test-rack", "research_id": row["id"], "writer": writer,
+                                                "angle": "My own idea stays"})
+    assert page.status_code == 400
+    assert b"The writer is not available." in page.data and b"My own idea stays" in page.data
+    assert f'<option value="{writer}" selected>'.encode() in page.data
+
+
+def test_suggest_writer_choice(growth_client, project, monkeypatch):
+    client, _ = growth_client
+    row = saved_research(project, SOURCES)
+    page = client.get("/growth").get_data(as_text=True)
+    assert '<option value="offline" selected>' in page
+    for writer in ("ai", "local", "inception"):
+        assert f'<option value="{writer}" >' in page
+    data = {"product": "test-rack", "research_id": row["id"]}
+    assert client.post("/growth/suggest", data={**data, "writer": "other"}).status_code == 400
+    for writer in ({}, {"writer": "offline"}):
+        assert b'id="suggested-angles"' in client.post("/growth/suggest", data={**data, **writer}).data
+    complete = Mock(return_value=Mock(text="not json"))
+    monkeypatch.setattr(web.local_llm.LocalLLMClient, "complete", complete)
+    page = client.post("/growth/suggest", data={**data, "writer": "local"})
+    assert page.status_code == 200 and complete.call_count == 2
+    assert b"did not return usable angles" in page.data
+
+
+@pytest.mark.parametrize("picked", [[], ["0", "1", "2", "3"], ["3", "2", "1"]])
+def test_suggested_citations_match_original_research_rows(growth_client, project, picked):
+    client, _ = growth_client
+    rows = [{"title": "", "summary": "", "url": "https://blank.test"}, SOURCES[0], dict(SOURCES[0]), SOURCES[1]]
+    row = saved_research(project, rows)
+    page = client.post("/growth/suggest", data={"product": "test-rack", "research_id": row["id"],
+                                                "source_index": picked}).get_data(as_text=True)
+    import re
+    suggested = page.split('id="suggested-angles"')[1].split('id="briefs"')[0]
+    articles = suggested.split("<article")[1:]
+    assert len(articles) == 2
+    for article in articles:
+        (index,) = re.findall(r'name="source_index" value="(\d+)"', article)
+        assert f"&#39;{rows[int(index)]['title']}&#39;" in article

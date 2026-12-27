@@ -41,6 +41,19 @@ class Store:
             db.execute("INSERT INTO records VALUES (?, ?, ?)", (data["id"], kind, json.dumps(data)))
         return data
 
+    def add_once(self, kind, data, *, key):
+        """Add a record unless one of this kind already has the same ``data[key]``."""
+        data = dict(data, id=uuid.uuid4().hex, created_at=now(), updated_at=now(), revision=1)
+        with self.connection() as db:
+            # Take the write lock before looking, so simultaneous calls cannot both insert.
+            db.execute("BEGIN IMMEDIATE")
+            for (raw,) in db.execute("SELECT data FROM records WHERE kind=? ORDER BY rowid DESC", (kind,)):
+                existing = json.loads(raw)
+                if existing.get(key) == data[key]:
+                    return existing
+            db.execute("INSERT INTO records VALUES (?, ?, ?)", (data["id"], kind, json.dumps(data)))
+        return data
+
     def get(self, id, kind=None):
         with self.connection() as db:
             row = db.execute("SELECT kind, data FROM records WHERE id=?", (id,)).fetchone()

@@ -54,10 +54,12 @@
         <label>Product or collection<select name="product" required><option value="">Choose a product</option>{% for product in products %}<option value="{{ product }}" {% if request.form.get('product') == product %}selected{% endif %}>{{ product }}</option>{% endfor %}</select></label>
         <div class="growth-inline">
           <button class="button primary" type="submit" {% if not products %}disabled{% endif %}>Save brief &amp; open editor</button>
+          <label>Suggest with<select name="writer">{% for value, label in suggest_writers.items() %}<option value="{{ value }}" {% if request.form.get('writer', 'offline') == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
           <button class="button" type="submit" formaction="{{ url_for('growth.suggest') }}" formnovalidate {% if not products %}disabled{% endif %}>Suggest angles</button>
         </div>
         {% if not products %}<a href="{{ url_for('product_new') }}">Create your first product</a>{% endif %}
         <p class="hint">Select the sources you reviewed. The brief guides an AI writer; your product details remain the source for product claims.</p>
+        <p class="hint">Suggest angles works offline by default. Gemini and Inception receive your product details, the sources you selected and past results.</p>
       </div>
     </form>
     {% for err in suggest_source_errors %}<p class="notice" role="status">{{ err }}</p>{% endfor %}

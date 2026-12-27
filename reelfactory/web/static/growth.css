@@ -36,4 +36,3 @@
   .growth-search, .growth-compose, .growth-sources, .growth-briefs { grid-template-columns: 1fr; }
   .growth-nav a { flex: 1 0 40%; }
 }
-

@@ -12,7 +12,7 @@ from reelfactory import ai_video, langfuse_sink, llm, local_llm, photo_analysis,
 from reelfactory.config import Brand, Product
 from reelfactory.pipeline import build
 from reelfactory.pipeline.options import RenderOptions
-from reelfactory.redaction import redact
+from reelfactory.redaction import configured_secrets, redact
 from reelfactory.script import Segment
 from reelfactory.scripting.service import ScriptDraft
 
@@ -281,3 +281,16 @@ def test_flush_has_a_deadline(monkeypatch):
 def test_shared_redactor():
     assert redact("token123 https://api.test/clip +91 90000 12345 C:\\workspace\\input.mp4",
                   ("token123",)) == "[REDACTED] [REDACTED] [REDACTED] [REDACTED]"
+
+
+@pytest.mark.parametrize("value", ["1", "ok", "499", " 1 "])
+def test_short_secret_values_do_not_corrupt_text(monkeypatch, tmp_path, value):
+    from reelfactory.workflows.script_runs import _checkpoint_text
+    monkeypatch.setenv("SHORT_TEST_KEY", value)
+    monkeypatch.setenv("REAL_TEST_KEY", "abcd")
+    secrets = configured_secrets(tmp_path / ".env")
+    assert value not in secrets and "abcd" in secrets
+    text = "Rs 1,499 looks ok"
+    assert redact(text, secrets) == _checkpoint_text(text, secrets) == text
+    assert redact(text, (value,)) == text
+    assert redact("key abcd", secrets) == "key [REDACTED]"

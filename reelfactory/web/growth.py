@@ -14,8 +14,10 @@ from ..providers.llm.base import LLMRequest
 from ..providers.research import research
 from ..providers.social.social import PLATFORMS, Postiz, setting
 from ..workflows import growth_graph
+from .diagnostics import record_failure
 
 bp = Blueprint("growth", __name__, url_prefix="/growth")
+SUGGEST_WRITERS = {"offline": "Offline · free", "ai": "Gemini", "local": "Local model", "inception": "Inception"}
 
 
 def store():
@@ -108,6 +110,7 @@ def render_page(error=None, status=200, *, suggestions=None):
         suggest_research_id=suggest_ctx.get("research_id", ""),
         suggest_product=suggest_ctx.get("product", ""),
         suggest_source_indexes=suggest_ctx.get("source_indexes", []),
+        suggest_writers=SUGGEST_WRITERS,
         default_time=default_time, platforms=PLATFORMS, insights=growth.insights(posts),
         creative_label=growth.creative_label), status))
     response.headers["Cache-Control"] = "no-store"
@@ -121,6 +124,14 @@ def page():
 
 @bp.errorhandler(ValueError)
 def input_error(error):
+    return render_page(str(error), 400)
+
+
+@bp.errorhandler(gemini.GeminiError)
+@bp.errorhandler(local_llm.LocalLLMError)
+@bp.errorhandler(hosted_script.HostedScriptError)
+def provider_error(error):
+    record_failure(error)
     return render_page(str(error), 400)
 
 
@@ -172,8 +183,10 @@ def suggest():
         else:
             sources = list(result.get("results", []))
             selected_indexes = list(range(len(sources)))
-    writer = request.form.get("writer", "")
-    call_model = _suggest_caller(writer, brand, root) if writer in {"ai", "local", "inception"} else None
+    writer = request.form.get("writer") or "offline"
+    if writer not in SUGGEST_WRITERS:
+        raise ValueError("Choose a valid writer for angle suggestions.")
+    call_model = _suggest_caller(writer, brand, root)
     past_results = growth.insights(db.list("post"))
     state = growth_graph.suggest_angles(
         root, prod, brand,
@@ -185,17 +198,22 @@ def suggest():
         include_web=bool(setting(root, "TAVILY_API_KEY")),
     )
     critique_map = {row["index"]: row["issues"] for row in state.get("critiques", []) if "index" in row}
-    # Map suggested source indexes back onto original research result indexes when saved research was used.
+    # Angles cite the merged list, which drops blank and duplicate rows. Go back
+    # through each source's input position to the saved research result it came from.
+    used = state.get("sources", [])
     mapped_angles = []
     for angle in state.get("angles", []):
-        raw_idxs = angle.get("source_indexes") or []
-        orig_idxs = [selected_indexes[i] for i in raw_idxs if 0 <= i < len(selected_indexes)] if selected_indexes else raw_idxs
-        mapped_angles.append({**angle, "orig_source_indexes": orig_idxs})
+        orig_idxs = [selected_indexes[used[i]["input_index"]] for i in angle.get("source_indexes") or []
+                     if 0 <= i < len(used) and "input_index" in used[i]]
+        mapped_angles.append({**angle, "orig_source_indexes": list(dict.fromkeys(orig_idxs))})
+    source_errors = list(state.get("source_errors", []))
+    if not mapped_angles and not state.get("needs_manual"):
+        source_errors.append("The writer did not return usable angles. Try again, or choose the offline writer.")
     return render_page(suggestions={
         "angles": mapped_angles,
         "critiques": critique_map,
         "sources": state.get("sources", []),
-        "source_errors": state.get("source_errors", []),
+        "source_errors": source_errors,
         "needs_manual": state.get("needs_manual", False),
         "run_id": state.get("run_id", ""),
         "research_id": research_id,
