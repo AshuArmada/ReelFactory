@@ -4,12 +4,14 @@ All outbound services are fakes. These tests cannot publish to real accounts.
 """
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import json
 from unittest.mock import Mock
 
 import pytest
 import requests
 
-from reelfactory import growth, research, social
+from reelfactory import fact_check, growth, langfuse_sink, research, social
+from reelfactory.config import Brand, Product
 
 
 ACCOUNTS = [{"id": "ig-1", "name": "Our shop", "platform": "instagram"}]
@@ -90,6 +92,58 @@ def test_draft_validates_account_caption_and_brief(workspace):
         with pytest.raises(ValueError):
             make_draft(workspace, **changes)
     assert workspace[0].list("post") == []
+
+
+def test_growth_attribution_validates_trace_id_and_upserts_opt_in_views(workspace, monkeypatch):
+    db, out = workspace
+    trace_id = "a1" * 16
+    product = Product("rack", out, "Rack", "Rack", [])
+    sidecar = (out / "rack" / "rack_en_9x16.mp4").with_suffix(".claims.json")
+    args = (product, Brand(), [{"lang": "en", "creative": {"writer": "ai", "trace_id": trace_id}}])
+    invalid = fact_check.claims_manifest(*args, trace_id="private:postiz:integration")
+    assert "trace_id" not in invalid and "trace_id" not in invalid["runs"][0]["creative"]
+    sidecar.write_text(json.dumps(invalid), encoding="utf-8")
+    assert "trace_id" not in make_draft(workspace)
+    invalid["runs"][0]["trace_id"] = trace_id.upper()
+    sidecar.write_text(json.dumps(invalid), encoding="utf-8")
+    assert make_draft(workspace)["trace_id"] == trace_id
+    sidecar.write_text(json.dumps(fact_check.claims_manifest(*args, trace_id=trace_id.upper())), encoding="utf-8")
+    post = make_draft(workspace)
+    assert post["trace_id"] == trace_id and post["creative"] == {"writer": "ai"}
+
+    scores = {}
+    calls = []
+
+    def upsert(**score):
+        calls.append(score)
+        scores[score["score_id"]] = score
+
+    observer = langfuse_sink.LangfuseObserver(Mock(create_score=upsert), Mock(), out.parent, "salt", False)
+    monkeypatch.setattr(langfuse_sink, "observer_for", lambda _: observer)
+    monkeypatch.setenv("REELFACTORY_LANGFUSE", "1")
+    monkeypatch.delenv("REELFACTORY_LANGFUSE_GROWTH", raising=False)
+    client = FakePostiz()
+    growth.submit(db, post["id"], out, client)
+    client.state = "PUBLISHED"
+    growth.sync(db, post["id"], client)
+    assert calls == []
+
+    monkeypatch.setenv("REELFACTORY_LANGFUSE_GROWTH", "1")
+    growth.sync(db, post["id"], client)
+    client.analytics = lambda _: [{"label": "Views", "data": [
+        {"total": "144", "date": "2035-01-01"}, {"total": "500", "date": "2034-01-01"},
+    ]}]
+    monkeypatch.setattr(growth, "now", lambda: "2035-01-02T00:00:00+00:00")
+    growth.sync(db, post["id"], client)
+    assert [score["value"] for score in calls] == [120, 144]
+    identifier = f"growth:{post['id']}:views"
+    assert scores == {identifier: {
+        "name": "views_latest", "value": 144, "trace_id": trace_id,
+        "score_id": identifier, "observation_id": None, "data_type": "NUMERIC",
+        "timestamp": datetime.fromisoformat(post["created_at"]),
+    }}
+    assert calls[0]["timestamp"] == calls[1]["timestamp"]
+    assert "ig-1" not in str(scores) and "remote-1" not in str(scores)
 
 
 def test_submit_then_duplicate_request_cannot_publish_again(workspace):

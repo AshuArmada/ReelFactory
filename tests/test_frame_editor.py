@@ -78,7 +78,7 @@ def test_exact_first_middle_last_frames_and_audio_are_saved_as_new_media(client,
     from reelfactory.web.app import _load_saved_scripts
     assert _load_saved_scripts(project / 'products', 'test-rack')['en'][0]['segments'][0]['photo'] == result.json['name']
     calls = []
-    monkeypatch.setattr(cli, 'build_one', lambda *a, **kw: calls.append(kw) or [])
+    monkeypatch.setattr('reelfactory.pipeline.build.build_one', lambda *a, **kw: calls.append(kw) or [])
     assert client.post('/products/test-rack/build', data=data).status_code == 200
     assert calls[0]['photo_names'] == [result.json['name']]
     assert calls[0]['segments'][0].vo == 'Keep these words.'

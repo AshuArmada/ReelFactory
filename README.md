@@ -30,8 +30,14 @@ audit: verified flows, bugs fixed, live provider results, and remaining limits.
 
 ## 1. Install (once)
 
-Run commands from the repository root. You need Python (the audit used 3.12),
+Run commands from the repository root. You need Python 3.11+ (audited on 3.12),
 FFmpeg and ffprobe on PATH, and fonts for the languages you render.
+
+Optional extras (not required for running the CLI, web workspace, or packaged desktop app):
+- `requirements-ai.txt`: installs `langchain-core` and `langgraph` for the opt-in Script Graph A workflow (`REELFACTORY_SCRIPT_GRAPH=1`, adds single-shot advisory claim repair on freshly generated AI scripts).
+- `requirements-observability.txt`: installs the opt-in `langfuse` sink (`REELFACTORY_LANGFUSE=1`).
+
+Desktop window mode is also available via `python -m reelfactory desktop` (or `desktop_windows.bat` on Windows).
 
 **Windows:** double-click `setup_windows.bat`. It checks Python, installs
 FFmpeg via winget if missing, and installs the Python packages. If it installs
@@ -309,17 +315,24 @@ in environment variables or a private `.env` beside `brand.yaml`; never commit
 credentials. See `.env.example` for supported settings.
 
 Open **API settings** in the top navigation to configure Gemini, Inception,
-local models, ElevenLabs, Pexels or Pixabay. Choose a service in the provider
+local models, ElevenLabs, Pexels, Pixabay, Postiz, Tavily, or optional Langfuse. Choose a service in the provider
 list, enter its key, and save. Each provider saves independently, and switching
 providers keeps your unsaved edits. Model names and connection URLs are under
 **Model & connection**; optional backup keys have their own section.
 Keys stay in the project's local `.env`; model settings used by
-Brand are saved in `brand.yaml`. Saved keys are masked: a blank field keeps
+Brand are saved in `brand.yaml` (which is gitignored; `brand.example.yaml` is the tracked template). Saved keys are masked: a blank field keeps
 the current key, and **Remove saved key on save** deletes it. **Show** reveals only
 the key you are currently entering. Environment variables
 still take precedence. New requests read saved changes without restarting;
 saving does not test credentials or make a paid API request. This remains a
 local, single-user app, not an authenticated public configuration service.
+
+**Langfuse tracing (optional, off by default):** setting `LANGFUSE_*` keys alone
+never sends telemetry. Set `REELFACTORY_LANGFUSE=1` to export redacted metadata
+only (stage names, models, token counts, timings, scores, and salted product
+hashes — never file paths, phone numbers, keys, URLs, prompts, or scripts). Set
+`REELFACTORY_LANGFUSE_CONTENT=1` in addition when debugging locally on synthetic
+products if you want redacted prompts and scripts included.
 
 **For Hindi on-screen text** you need a Devanagari font. Windows 10/11 already
 has *Nirmala UI*. Otherwise install
@@ -1156,6 +1169,7 @@ the main tab. The page refreshes every two seconds; select a previous request
 to inspect it or turn off **Live updates** to pause the display.
 
 The timeline shows stage starts/completions, elapsed time, writer/model choices,
+LLM token usage (`input`, `output`, and `reasoning` counts plus latency — distinguishing unreported `null` counts from `0`),
 photo-cache reuse, API attempts and HTTP status codes, quota waits, Hindi editing,
 speech generation, scene rendering and output filenames. A handled failure is
 marked **failed** even when the editor returns HTTP 200 to preserve your draft.
@@ -1323,10 +1337,19 @@ tables and implementation limits.
 reel-factory/
 ├── reelfactory/
 │   ├── __main__.py          # python -m reelfactory entry point
-│   ├── cli.py               # commands, provider dispatch, build orchestration
+│   ├── cli.py               # commands, parser dispatch, lazy desktop entry
+│   ├── desktop.py           # PyWebView desktop wrapper over embedded server
+│   ├── scripting/           # provider-agnostic script and variant drafting service
+│   ├── pipeline/            # typed RenderOptions/WriterOptions and video build_one
 │   ├── config.py            # Brand/Product models, YAML loading and validation
+│   ├── settings.py          # shared workspace .env reader
 │   ├── script.py            # offline copy, Segment model, posting captions
 │   ├── ad_prompt.py         # shared advertising brief, scene plan, validation
+│   ├── fact_check.py        # deterministic numeric/unit claim checks and manifests
+│   ├── llm.py               # dependency-free LLMClient/LLMRequest/LLMResult/Usage port
+│   ├── langchain_adapter.py # optional langchain-core BaseChatModel bridge (LangSmith off)
+│   ├── script_graph.py      # optional LangGraph script workflow (REELFACTORY_SCRIPT_GRAPH=1)
+│   ├── evals.py             # deterministic golden script scorers and baseline reports
 │   ├── ai_script.py         # Gemini script adapter
 │   ├── gemini.py            # Gemini HTTP, key resolution, quota/retry handling
 │   ├── hosted_script.py     # Inception script adapter and HTTP calls
@@ -1334,6 +1357,7 @@ reel-factory/
 │   ├── local_llm.py         # OpenAI-compatible local server HTTP client
 │   ├── photo_analysis.py    # per-photo descriptions and combined context
 │   ├── collections.py       # product snapshots, selected media, scene ownership
+│   ├── render_jobs.py       # durable snapshot-based background render queue
 │   ├── stock.py             # Pexels/Pixabay search and downloads
 │   ├── voice.py             # speech clips, duration probing and audio assembly
 │   ├── elevenlabs.py        # ElevenLabs speech integration
@@ -1341,7 +1365,10 @@ reel-factory/
 │   ├── templates.py         # visual-template loading
 │   ├── render.py            # shots, framing, motion and FFmpeg composition
 │   ├── preflight.py         # dashboard readiness checks
-│   ├── telemetry.py         # optional request-local stage events and timings
+│   ├── telemetry.py         # hierarchical multi-observer telemetry (traces, generations, scores)
+│   ├── redaction.py         # shared secret, contact and path redaction
+│   ├── langfuse_sink.py     # opt-in metadata-only Langfuse observer
+│   ├── growth.py            # research briefs, Postiz drafts/sync and insights
 │   ├── calendar.py          # schedule entries and queue state
 │   ├── runner.py            # prepare/render/publish scheduled entries
 │   ├── publish.py           # dry-run/folder publishers and platform stubs
@@ -1356,11 +1383,14 @@ reel-factory/
 ├── products/                # product data and collection drafts
 ├── assets/                  # local brand assets where configured
 ├── out/                     # generated videos, captions and queue state
-├── tests/                   # unit, web, provider and rendering regression tests
-├── scripts/                 # browser/render/service audit helpers
+├── tests/                   # unit, web, provider, E2E and eval regression tests
+│   └── evals/               # synthetic golden cases and saved baseline report
+├── scripts/                 # browser/render/service audit helpers and desktop bundler
 ├── brand.example.yaml       # starting brand configuration
 ├── .env.example             # supported environment settings, without secrets
-├── requirements.txt         # Python dependencies
+├── requirements.txt         # core Python dependencies
+├── requirements-ai.txt      # optional LangChain Core + LangGraph pins
+├── requirements-observability.txt  # optional Langfuse pins
 └── setup/start/schedule scripts for supported operating systems
 ```
 
@@ -1757,17 +1787,19 @@ The script does not modify your product folders, brand settings or `.env`.
 
 ```text
 python -m pip install -r requirements.txt
+python -m pytest -m "not slow and not e2e and not evals" -q -o addopts=""
+python -m pytest -m "not slow and not e2e" -q -o addopts=""
+python -m pytest tests/e2e/test_button_calibration_e2e.py -v --tb=short
+REELFACTORY_SCRIPT_GRAPH=1 python -m pytest tests/test_script_recovery.py -v --tb=short
+python -m pytest -m evals        # opt-in live model evaluation (uses provider quota)
 python -m pytest -o addopts= -q --tb=short
-python -m pytest -m "not slow"
-python -m pytest tests/test_end_to_end.py
-python -m pytest tests/test_scene_editor.py tests/test_reel_preview.py tests/test_video_scenes.py
-python -m pytest tests/test_scheduler.py tests/test_regressions_no_ffmpeg.py
 ```
 
-The complete suite needs FFmpeg **and ffprobe** on PATH. Rendering-dependent
+The complete suite (`-m slow` included) needs FFmpeg **and ffprobe** on PATH. Rendering-dependent
 tests skip when those binaries are unavailable, so a green result with skips
-is not a full integration check. `not slow` selects a faster subset; some tests
-in that subset still require media tools.
+is not a full integration check. `not slow and not e2e and not evals` runs fast offline
+unit/web tests; `not slow and not e2e` additionally runs deterministic golden eval scoring
+without calling live paid providers.
 
 The slow ones render real videos and then read the frames back, so a change
 that quietly points a line at the wrong photo, or lets a rebuild overwrite

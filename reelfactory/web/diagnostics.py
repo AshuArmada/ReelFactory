@@ -11,7 +11,10 @@ import uuid
 import weakref
 
 from flask import before_render_template, current_app, g, got_request_exception, request
-from .. import telemetry, gemini
+from .. import gemini, telemetry
+from ..redaction import configured_secrets, redact
+from ..hosted_script import HostedScriptError
+from ..local_llm import LocalLLMError
 from .debugger import Activity, bp as debugger_blueprint
 
 
@@ -22,30 +25,10 @@ class _RedactingFormatter(logging.Formatter):
 
     def format(self, record):
         text = super().format(record)
-        return self.redact(text)
+        return redact(text, configured_secrets(self.env_path, gemini.ROOT / '.env'), preserve_route=True)
 
     def redact(self, text):
-        # Tracebacks have no local variables, bodies, query strings or headers.
-        # Also remove configured secrets if a library includes one in its error.
-        values = list(os.environ.items())
-        for path in {self.env_path, gemini.ROOT / '.env'}:
-            try:
-                for line in path.read_text(encoding="utf-8-sig").splitlines():
-                    name, sep, value = line.strip().partition("=")
-                    if sep and not name.startswith("#"):
-                        values.append((name.strip(), value.strip().strip("\"'")))
-            except OSError:
-                pass
-        for name, value in values:
-            if value and re.search(r"KEY|TOKEN|SECRET|PASSWORD", name, re.I):
-                text = text.replace(value, "[REDACTED]")
-                for part in re.split(r'[,;\s]+', value):
-                    if len(part) >= 8:
-                        text = text.replace(part, '[REDACTED]')
-        text = re.sub(r"(?i)([?&](?:key|api_key|token)=)[^&\s]+", r"\1[REDACTED]", text)
-        text = re.sub(r'(?i)Bearer\s+[A-Za-z0-9._~+/-]+', 'Bearer [REDACTED]', text)
-        text = re.sub(r'\b(?:sk[_-]|rcai-)[A-Za-z0-9_-]{16,}', '[REDACTED]', text)
-        return text
+        return redact(text, configured_secrets(self.env_path, gemini.ROOT / '.env'))
 
 
 def record_failure(error, *, force=False):
@@ -61,6 +44,9 @@ def record_failure(error, *, force=False):
     # The live viewer receives only the first error line, not raw model output
     # or traceback locals. The full redacted traceback stays in the local log.
     message = re.split(r'(?i)raw (?:text|response):', str(error).split('\n', 1)[0])[0][:600]
+    if isinstance(error, (gemini.GeminiError, HostedScriptError, LocalLLMError)):
+        # Provider errors may quote prompts, remote response bodies or endpoint URLs.
+        message = 'Model request failed'
     telemetry.event('Error', state='failed', error=type(error).__name__, message=message)
     details = (type(error), error, error.__traceback__) if isinstance(error, BaseException) else None
     current_app.extensions["error_logger"].error(
@@ -90,10 +76,12 @@ def configure_diagnostics(app, workspace: Path):
 
     @app.before_request
     def identify_request():
+        g.telemetry_workspace = telemetry.workspace(workspace)
+        g.telemetry_workspace.__enter__()
         g.request_id = uuid.uuid4().hex[:16]
         g.failure_logged = False
         g.trace_token = None
-        if request.method == 'POST':
+        if request.method == 'POST' and not request.path.endswith('/fact-check'):
             activity = app.extensions['activity']
             reference = g.request_id
             route = request.url_rule.rule if request.url_rule else '<unmatched>'
@@ -102,14 +90,19 @@ def configure_diagnostics(app, workspace: Path):
 
     @app.teardown_request
     def clear_trace(error):
-        token = getattr(g, 'trace_token', None)
-        if token is not None:
-            try:
-                if error is not None:
-                    app.extensions['activity'].finish(g.request_id, 'failed', 500)
-            finally:
-                telemetry.sink.reset(token)
-                g.trace_token = None
+        try:
+            token = getattr(g, 'trace_token', None)
+            if token is not None:
+                try:
+                    if error is not None:
+                        app.extensions['activity'].finish(g.request_id, 'failed', 500)
+                finally:
+                    telemetry.sink.reset(token)
+                    g.trace_token = None
+        finally:
+            context = g.pop('telemetry_workspace', None)
+            if context is not None:
+                context.__exit__(None, None, None)
 
     def unhandled(sender, exception, **extra):
         record_failure(exception, force=True)

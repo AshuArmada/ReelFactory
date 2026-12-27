@@ -5,7 +5,9 @@ import re
 from flask import Blueprint, current_app, redirect, render_template, request, Response, url_for
 from werkzeug.datastructures import MultiDict
 
-from .. import cli, effects, templates
+from .. import effects, fact_check, templates
+from ..pipeline.build import PRESETS, TTS_CHOICES
+from ..render import ASPECTS
 from ..render_jobs import OPTIONAL_SETTINGS, RenderQueue, SETTINGS
 from ..script import LANGS
 
@@ -88,7 +90,7 @@ def validate_preset(data):
         if type(values["effect_strength"]) not in (int, float):
             raise ValueError("Choose a valid visual effect intensity in the preset.")
         effects.parse_strength(values["effect_strength"])
-    for key, choices in (("tts", cli.TTS_CHOICES), ("preset", cli.PRESETS),
+    for key, choices in (("tts", TTS_CHOICES), ("preset", PRESETS),
                          ("template", [""] + templates.available()),
                          ("voice_rate", ["", "-10%", "+0%", "+6%"])):
         if not isinstance(values[key], str) or values[key] not in choices:
@@ -98,7 +100,7 @@ def validate_preset(data):
         raise ValueError("Invalid voice or music settings in this preset.")
     if "whatsapp_safe" in values and type(values["whatsapp_safe"]) is not bool:
         raise ValueError("Choose a valid WhatsApp-ready setting in the preset.")
-    for key, choices in (("lang", LANGS), ("aspect", cli.ASPECTS)):
+    for key, choices in (("lang", LANGS), ("aspect", ASPECTS)):
         if (not isinstance(values[key], list) or not values[key] or len(values[key]) > len(choices)
                 or any(not isinstance(v, str) or v not in choices for v in values[key])):
             raise ValueError(f"Choose valid {key} values in the preset.")
@@ -151,7 +153,7 @@ def recipe_form(recipe):
     if not isinstance(recipe, dict) or not isinstance(recipe.get("runs"), list) or not recipe["runs"]:
         raise ValueError("This recipe has no scripts.")
     settings = recipe.get("settings") if isinstance(recipe.get("settings"), dict) else {}
-    aspects = [a for a in recipe.get("aspects") or [] if a in cli.ASPECTS]
+    aspects = [a for a in recipe.get("aspects") or [] if a in ASPECTS]
     form = MultiDict()
     langs, plain = [], set()
     for run in recipe["runs"]:
@@ -167,6 +169,8 @@ def recipe_form(recipe):
         else:
             prefix = ""
             plain.add(lang)
+        if trace_id := fact_check.clean_trace_id(run.get("trace_id")):
+            form.add(f"{prefix}script_trace_id_{lang}", trace_id)
         photos = run.get("photos") if isinstance(run.get("photos"), list) else []
         for index, segment in enumerate(run["segments"]):
             if not isinstance(segment, dict):

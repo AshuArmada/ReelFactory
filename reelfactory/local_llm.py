@@ -8,15 +8,14 @@ a dummy token) via LOCAL_LLM_API_KEY, a .env entry, or --local-key.
 """
 from __future__ import annotations
 
-from . import telemetry
-
 import os
 import time
 from pathlib import Path
 
 import requests
 
-from . import paths
+from . import paths, settings, telemetry
+from .llm import Capabilities, LLMRequest, LLMResult, Usage, completed, observed_completion
 
 DEFAULT_BASE_URL = "http://localhost:11434/v1"  # Ollama's OpenAI-compatible endpoint
 DEFAULT_MODEL = "llama3.2:3b"  # small enough for a 4GB laptop GPU
@@ -33,42 +32,54 @@ class LocalLLMError(RuntimeError):
     pass
 
 
-def resolve_base_url(explicit: str | None = None) -> str:
+def resolve_base_url(explicit: str | None = None, root: Path | None = None) -> str:
     return (
         explicit
         or os.environ.get("LOCAL_LLM_BASE_URL")
-        or _load_dotenv(_ENV_BASE_URL_NAMES)
+        or _load_dotenv(_ENV_BASE_URL_NAMES, root)
         or DEFAULT_BASE_URL
     )
 
 
-def resolve_key(explicit: str | None = None) -> str | None:
+def resolve_key(explicit: str | None = None, root: Path | None = None) -> str | None:
     """Optional -- returns None (never raises) when no key is configured."""
-    return explicit or os.environ.get("LOCAL_LLM_API_KEY") or _load_dotenv(_ENV_KEY_NAMES)
+    return explicit or os.environ.get("LOCAL_LLM_API_KEY") or _load_dotenv(_ENV_KEY_NAMES, root)
 
 
-def _load_dotenv(names: set) -> str | None:
-    env_path = ROOT / ".env"
-    if not env_path.exists():
-        return None
-    try:
-        text = env_path.read_text(encoding="utf-8-sig")
-    except OSError:
-        return None
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        name, _, value = line.partition("=")
-        name = name.strip().strip("'\"")
-        if name.lower() not in names:
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        if value:
-            return value
-    return None
+def _load_dotenv(names: set, root: Path | None = None) -> str | None:
+    return settings.dotenv_value(names, root if root is not None else ROOT)
+
+
+class LocalLLMClient:
+    capabilities = Capabilities(("en", "hi"), "json_schema", is_local=True)
+
+    def __init__(self, model: str = DEFAULT_MODEL, base_url: str | None = None,
+                 api_key: str | None = None, root: Path | None = None):
+        self.root = root
+        self.model = model
+        self._url = resolve_base_url(base_url, root)
+        self._key = resolve_key(api_key, root)
+
+    @observed_completion("local")
+    def complete(self, request: LLMRequest) -> LLMResult:
+        if request.images:
+            raise LocalLLMError("The local script adapter accepts text input only.")
+        response_format = None
+        if request.schema is not None:
+            response_format = {"type": "json_schema", "json_schema": {
+                "name": "reel_script", "strict": True, "schema": request.schema}}
+        started = time.monotonic()
+        data = chat_completion(self.model, messages=[{"role": "user", "content": request.prompt}],
+                               base_url=self._url, api_key=self._key, response_format=response_format,
+                               temperature=request.temperature)
+        try:
+            choice = data["choices"][0]
+            text = choice["message"]["content"]
+            if not isinstance(text, str):
+                raise TypeError("expected text")
+        except (KeyError, IndexError, TypeError) as exc:
+            raise LocalLLMError(f"The local model returned no usable text. Raw response: {str(data)[:400]}") from exc
+        return completed(text, "local", self.model, Usage.from_openai(data), started, choice.get("finish_reason"))
 
 
 @telemetry.traced('Local model request')
@@ -89,7 +100,7 @@ def chat_completion(
 
     last_exc: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        telemetry.event('Local model attempt', attempt=attempt, model=model)
+        telemetry.event('Local model attempt', attempt=attempt)
         try:
             resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
         except requests.RequestException as exc:

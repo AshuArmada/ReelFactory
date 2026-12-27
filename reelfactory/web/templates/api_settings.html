@@ -16,6 +16,7 @@
 {% elif card.key == 'pixabay' %}<circle cx="12" cy="12" r="9"/><path d="M9 17V7h4a2.5 2.5 0 0 1 0 5h-4"/>
 {% elif card.key == 'postiz' %}<path d="M5 18V6h8a4 4 0 0 1 0 8H5M14 14l5 5"/>
 {% elif card.key == 'tavily' %}<circle cx="12" cy="12" r="8"/><path d="M8 9h8M12 9v10M6 5l2 2M18 5l-2 2"/>
+{% elif card.key == 'langfuse' %}<path d="M4 5v14h16M7 14l4-5 4 3 5-6"/>
 {% else %}<circle cx="12" cy="12" r="8"/><path d="M8 12h8"/>{% endif %}
 </svg></span>
 {% endmacro %}
@@ -85,18 +86,19 @@
           <input type="hidden" name="provider" value="{{ card.key }}">
           <div class="api-form-body">
             <div class="api-form-section">
-              <h3>{{ 'Authentication' if card.key == 'local' else 'API key' }}</h3>
+              <h3>{{ 'Authentication' if card.key in ('local', 'langfuse') else 'API key' }}</h3>
               <p class="api-section-description">{{ 'Usually optional. Add a key only if your local server requires one.' if card.key == 'local' else 'Give Reel Factory access to this service with your own account.' }}</p>
               {{ key_field(card['keys'][0]) }}
+              {% if card.key == 'langfuse' %}{{ key_field(card['keys'][1]) }}{% endif %}
             </div>
-            {% if card['keys']|length > 1 %}
+            {% if card['keys']|length > 1 and card.key != 'langfuse' %}
             <details class="api-advanced" data-section="backup" {% if error_field and error_field in card['keys'][1:]|map(attribute='name')|list %}open{% endif %}>
               <summary>Backup keys <span>Optional</span></summary>
               <div class="api-advanced-body">{% for key in card['keys'][1:] %}{{ key_field(key) }}{% endfor %}</div>
             </details>
             {% endif %}
             {% if card.fields %}
-            <details class="api-advanced" data-section="models" {% if card.key == 'local' or (error and active == card.key) %}open{% endif %}>
+            <details class="api-advanced" data-section="models" {% if card.key in ('local', 'langfuse') or (error and active == card.key) %}open{% endif %}>
               <summary>Model &amp; connection <span>{{ 'Server setup' if card.key == 'local' else 'Advanced' }}</span></summary>
               <div class="api-advanced-body api-model-fields">
                 {% for field in card.fields %}

@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from . import paths
+from . import paths, settings
 from .config import IMAGE_EXTS, next_photo_index, read_yaml, write_yaml
 from .render import ASPECTS, MAX_UPSCALE, photo_notes
 
@@ -135,28 +135,8 @@ def setup_help(sources=None) -> str:
     )
 
 
-def _load_dotenv(names: set) -> str | None:
-    env_path = ROOT / ".env"
-    if not env_path.exists():
-        return None
-    try:
-        text = env_path.read_text(encoding="utf-8-sig")
-    except OSError:
-        return None
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        name, _, value = line.partition("=")
-        name = name.strip().strip("'\"")
-        if name.lower() not in names:
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        if value:
-            return value
-    return None
+def _load_dotenv(names: set, root: Path | None = None) -> str | None:
+    return settings.dotenv_value(names, root if root is not None else ROOT)
 
 
 # ----------------------------------------------------------------- search

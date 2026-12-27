@@ -10,6 +10,8 @@ import sqlite3
 import uuid
 
 from .social import SocialError, metric_snapshot, safe_url
+from . import settings, telemetry
+from .fact_check import clean_creative, clean_trace_id
 
 
 def now():
@@ -100,29 +102,44 @@ WRITER_LABELS = {"ai": "gemini", "local": "local model", "inception": "inception
 _SIDECAR_LIMIT = 2 * 1024 * 1024
 
 
-def creative_for(video, out_root):
-    """The creative tags recorded beside ``video`` at render time, or {}.
-
-    Read from ``<video>.claims.json`` (written by the CLI/queue for every
-    final render). Missing, oversized, outside ``out_root`` or malformed all
-    mean "no tags": attribution is a nice-to-have and must never stop a
-    draft from being saved."""
-    from .fact_check import clean_creative
+def _claims_sidecar(video, out_root):
     try:
         root = Path(out_root).resolve()
         sidecar = Path(video).with_suffix(".claims.json").resolve()
         if not sidecar.is_relative_to(root) or not sidecar.is_file() or sidecar.stat().st_size > _SIDECAR_LIMIT:
             return {}
         data = json.loads(sidecar.read_text(encoding="utf-8"))
-        runs = data.get("runs") if isinstance(data, dict) else None
-        for run in runs if isinstance(runs, list) else []:
-            tags = clean_creative(run.get("creative") if isinstance(run, dict) else None)
-            tags = {k: tags[k] for k in CREATIVE_KEYS if k in tags}
-            if tags:
-                return tags
+        if isinstance(data, dict):
+            return data
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return {}
+
+
+def _creative(data):
+    runs = data.get("runs")
+    for run in runs if isinstance(runs, list) else []:
+        tags = clean_creative(run.get("creative") if isinstance(run, dict) else None)
+        tags = {key: tags[key] for key in CREATIVE_KEYS if key in tags}
+        if tags:
+            return tags
+    return {}
+
+
+def _linked_trace(data):
+    if trace_id := clean_trace_id(data.get("trace_id")):
+        return trace_id
+    runs = data.get("runs")
+    if isinstance(runs, list):
+        for run in runs:
+            if isinstance(run, dict) and (trace_id := clean_trace_id(run.get("trace_id"))):
+                return trace_id
+    return None
+
+
+def creative_for(video, out_root):
+    """Read the video's creative labels from its bounded, workspace-local sidecar."""
+    return _creative(_claims_sidecar(video, out_root))
 
 
 def creative_label(creative):
@@ -152,6 +169,8 @@ def create_draft(store, out_root, values, accounts):
     brief_id = values.get("brief_id", "")
     if brief_id:
         store.get(brief_id, "brief")
+    sidecar = _claims_sidecar(video, out_root)
+    trace_id = _linked_trace(sidecar)
     data = {"status": "draft", "account_id": account["id"],
         "account_name": account["name"], "platform": account["platform"], "title": title,
         "caption": caption, "video": video.relative_to(Path(out_root).resolve()).as_posix(),
@@ -159,10 +178,13 @@ def create_draft(store, out_root, values, accounts):
         "display_offset": values.get("display_offset", "+05:30"),
         "scheduled_local": values.get("scheduled_at", ""),
         "visibility": visibility, "made_for_kids": kids, "brief_id": brief_id,
-        "remote_id": "", "error": "", "metrics": [], "creative": creative_for(video, out_root)}
+        "remote_id": "", "error": "", "metrics": [], "creative": _creative(sidecar)}
     if values.get("draft_id"):
         store.get(values["draft_id"], "post")
+        data["trace_id"] = trace_id  # Clear old attribution if the edited draft uses another video.
         return store.update(values["draft_id"], data, states={"draft", "failed"})
+    if trace_id:
+        data["trace_id"] = trace_id
     return store.add("post", data)
 
 
@@ -227,9 +249,32 @@ def sync(store, id, client, remote_id=None):
             metrics = metric_snapshot(raw)
             store.add("snapshot", {"post_id": id, "captured_at": captured, "metrics": metrics, "raw": raw})
             result = store.update(id, {"metrics": metrics, "metrics_at": captured, "analytics_error": ""}, states={"published"})
+            _score_views(store, result, metrics)
         except SocialError as exc:
             result = store.update(id, {"analytics_error": str(exc)}, states={"published"})
     return result
+
+
+def _score_views(store, post, metrics):
+    trace_id = clean_trace_id(post.get("trace_id"))
+    if not trace_id:
+        return
+    views = max((item for item in metrics if item["label"].strip().casefold()
+                 in {"views", "video views", "total views"}), key=lambda item: item["date"], default=None)
+    if views is None:
+        return
+    root = store.path.parent.parent
+    try:
+        # Langfuse v5 uses the score date as part of its upsert key.
+        timestamp = datetime.fromisoformat(post.get("created_at") or post["scheduled_at"])
+        opted_in = all(settings.workspace_value(flag, root) == "1" for flag in
+                       ("REELFACTORY_LANGFUSE", "REELFACTORY_LANGFUSE_GROWTH"))
+    except (OSError, ValueError, TypeError, KeyError):
+        return
+    if opted_in and timestamp.tzinfo is not None:
+        with telemetry.workspace(root):
+            telemetry.score("views_latest", views["value"], id=f"growth:{post['id']}:views",
+                            trace_id=trace_id, timestamp=timestamp)
 
 
 def cancel(store, id, client):

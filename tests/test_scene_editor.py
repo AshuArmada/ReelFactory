@@ -55,7 +55,7 @@ def test_uploaded_scene_reaches_renderer(client, project, monkeypatch):
     def build(*args, **kwargs):
         calls.append(kwargs)
         return []
-    monkeypatch.setattr("reelfactory.cli.build_one", build)
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", build)
     response = client.post("/products/test-rack/build", data={
         "lang": "en", "tts": "silent", "seg_vo_en": "Same narration",
         "seg_photo_en": name, "seg_role_en": "hook", "seg_overlay_en": "Same caption"})

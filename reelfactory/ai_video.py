@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 import requests
 
+from . import telemetry
 from .elevenlabs import ElevenLabsError, resolve_keys
 
 MODELS = {"veo-3.1-fast-generate-001": "Veo 3.1 Fast", "veo-3.1-generate-001": "Veo 3.1"}
@@ -125,10 +126,17 @@ def _call(method, url, key, **kwargs):
 
 
 def create(payload, key):
-    data = _call("POST", BASE, key, json=payload)
-    if not isinstance(data.get("id"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", data['id']) or data.get("status") != "pending":
-        raise VideoError("ElevenLabs did not return a generation ID. Check its history before generating again.", uncertain=True)
-    return data["id"]
+    with telemetry.trace("clip.create", provider="elevenlabs", model=payload.get("model_id"),
+                         aspect=payload.get("aspect_ratio"), duration_secs=payload.get("duration_secs")) as span:
+        try:
+            data = _call("POST", BASE, key, json=payload)
+            if not isinstance(data.get("id"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", data['id']) or data.get("status") != "pending":
+                raise VideoError("ElevenLabs did not return a generation ID. Check its history before generating again.", uncertain=True)
+        except VideoError as exc:
+            span.details["state"] = "uncertain" if exc.uncertain else "failed"
+            raise
+        span.details["state"] = "pending"
+        return data["id"]
 
 
 def status(generation_id, key):

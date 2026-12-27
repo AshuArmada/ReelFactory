@@ -82,7 +82,7 @@ def live_server(e2e_workspace: Path, monkeypatch):
         out_file.write_bytes(_TINY_MP4)
         return [str(out_file)]
 
-    monkeypatch.setattr("reelfactory.cli.build_one", _fake_build)
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", _fake_build)
 
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -389,3 +389,18 @@ def test_js_disabled_fallback_build_save_and_queue(pw_browser, live_server):
         assert "No-JS preserved draft" in page.locator('textarea[name^="seg_vo_"]').first.input_value()
     finally:
         context.close()
+
+
+def test_debug_model_calls_distinguish_missing_and_zero_tokens(live_server, browser_page):
+    url, _ = live_server
+    page = browser_page
+    metadata = dict(provider="local", model="llama3.2:3b", input_tokens=12, output_tokens=0,
+                    reasoning_tokens=None, latency_ms=195, finish_reason="stop")
+    run = dict(id="one", route="/script", started="now", status="completed", seconds=1, dropped=0,
+               events=[dict(label="LLM completion", elapsed=1, details=metadata)])
+    page.route("**/debug/data", lambda route: route.fulfill(json={"runs": [run]}))
+    page.goto(url + "/debug")
+    row = page.locator("#debug-llm-rows tr")
+    row.wait_for()
+    assert row.locator("td").all_text_contents() == ["local", "llama3.2:3b", "12", "0", "-", "195", "stop"]
+    assert page.get_by_role("columnheader", name="Latency (ms)").is_visible()

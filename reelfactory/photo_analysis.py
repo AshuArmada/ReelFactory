@@ -6,16 +6,15 @@ after a photo is added, removed, or replaced; the UI marks it stale instead.
 """
 from __future__ import annotations
 
-from . import telemetry
-
 import base64
 import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import gemini
+from . import gemini, telemetry
 from .config import Brand, Product, read_yaml, write_yaml
+from .llm import Usage, record_usage
 
 FILENAME = "photo_analysis.yaml"
 SAVED_FILENAME = "saved_photo_summaries.yaml"
@@ -104,11 +103,19 @@ def status(product_dir: Path, photo_names=None) -> dict:
 def analyze(product: Product, brand: Brand, api_key: str | None = None,
             model: str | None = None) -> dict:
     """Analyze all supported still images and save per-photo + group summaries."""
+    with telemetry.trace("photos.analyze"):
+        return _analyze(product, brand, api_key, model)
+
+
+def _analyze(product, brand, api_key, model):
     paths = [p for p in product.photos if p.suffix.lower() in MIME_TYPES]
     if not paths:
         raise ValueError("Add at least one JPG, PNG, or WebP photo before analyzing images.")
+    total_bytes = 0
     for path in paths:
-        if path.stat().st_size > MAX_BATCH_BYTES:
+        size = path.stat().st_size
+        total_bytes += size
+        if size > MAX_BATCH_BYTES:
             raise ValueError(
                 f"{path.name} is too large for inline analysis. Export it below 12 MB and try again."
             )
@@ -132,7 +139,8 @@ def analyze(product: Product, brand: Brand, api_key: str | None = None,
     }
     rows = dict(cached)
     pending = [p for p in paths if p.name not in rows]
-    telemetry.event('Photo analysis cache', photos=len(paths), reused=len(cached), pending=len(pending), model=chosen_model)
+    telemetry.event('Photo analysis cache', photos=len(paths), reused=len(cached), pending=len(pending),
+                    bytes=total_bytes, model=chosen_model)
     data = {
         "version": 1, "model": chosen_model,
         "analysis_revision": ANALYSIS_REVISION, "brief_hash": brief_hash,
@@ -292,12 +300,15 @@ def _analyze_batch(paths: list[Path], model: str, key: str, backup: str | None, 
         "mismatch or unclear product instead. Return one concise 40-80 word description per filename.\n\n"
         + brief
     )}]
+    total_bytes = 0
     for path in paths:
+        image = path.read_bytes()
+        total_bytes += len(image)
         parts.extend([
             {"text": f"Filename: {path.name}"},
             {"inlineData": {
                 "mimeType": MIME_TYPES[path.suffix.lower()],
-                "data": base64.b64encode(path.read_bytes()).decode("ascii"),
+                "data": base64.b64encode(image).decode("ascii"),
             }},
         ])
     schema = {
@@ -310,6 +321,13 @@ def _analyze_batch(paths: list[Path], model: str, key: str, backup: str | None, 
         }},
         "required": ["photos"],
     }
+    with telemetry.generation("describe_batch", provider="gemini", model=model,
+                              prompt_revision=ANALYSIS_REVISION) as generation:
+        generation.usage(photos=len(paths), bytes=total_bytes)
+        return _describe_response(paths, model, key, backup, parts, schema)
+
+
+def _describe_response(paths, model, key, backup, parts, schema):
     data = gemini.generate_content(model, key, {
         "contents": [{"parts": parts}],
         "generationConfig": {
@@ -330,6 +348,13 @@ def _analyze_batch(paths: list[Path], model: str, key: str, backup: str | None, 
 
 @telemetry.traced('Combine photo descriptions')
 def _combine(rows: list[dict], model: str, key: str, backup: str | None, brief: str = "") -> str:
+    with telemetry.generation("combine", provider="gemini", model=model,
+                              prompt_revision=ANALYSIS_REVISION) as generation:
+        generation.usage(photos=len(rows))
+        return _combined_response(rows, model, key, backup, brief)
+
+
+def _combined_response(rows, model, key, backup, brief):
     facts = "\n".join(f"- {row['name']}: {row['summary']}" for row in rows)
     schema = {
         "type": "OBJECT",
@@ -364,7 +389,9 @@ def _combine(rows: list[dict], model: str, key: str, backup: str | None, brief: 
 
 def _json_response(data: dict) -> dict:
     try:
-        parts = data["candidates"][0]["content"]["parts"]
+        candidate = data["candidates"][0]
+        record_usage(Usage.from_gemini(data), candidate.get("finishReason"))
+        parts = candidate["content"]["parts"]
         text = next(part["text"] for part in reversed(parts) if part.get("text"))
         parsed = json.loads(text)
     except (KeyError, IndexError, TypeError, StopIteration, json.JSONDecodeError) as exc:

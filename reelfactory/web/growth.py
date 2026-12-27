@@ -161,8 +161,9 @@ def draft():
     except Exception:
         # Draft composition is local state; a cached account list is enough to
         # preserve the selected destination while Postiz is offline.
+        # Store.list('accounts') is already ordered newest-first.
         cached = store().list("accounts")
-        snapshot = next((row for row in reversed(cached)
+        snapshot = next((row for row in cached
                          if row.get("provider_url") == client.base), None)
         accounts = snapshot.get("items", []) if snapshot else []
     growth.create_draft(store(), current_app.config["GROWTH_OUT"], values, accounts)

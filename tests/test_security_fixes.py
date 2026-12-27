@@ -77,7 +77,7 @@ def test_voice_sample_route_caches_audio(client, project, monkeypatch):
 
 def test_hooks_and_batch_queue_contracts(client, app, monkeypatch):
     from reelfactory.script import Segment
-    monkeypatch.setattr("reelfactory.web.app.rf_cli._build_segment_variants",
+    monkeypatch.setattr("reelfactory.scripting.service.build_segment_variants",
                         lambda *args, **kwargs: [[Segment("hook", "A great opening", "Opening")]])
     hooks = client.post("/products/test-rack/script/hooks", json={"lang": "en", "count": 1})
     assert hooks.status_code == 200 and hooks.json["hooks"] == [
@@ -152,21 +152,22 @@ def test_atomic_save_retries_temporary_windows_sharing_violation(tmp_path, monke
 @pytest.mark.parametrize("fail", [False, True])
 def test_render_publishes_separate_complete_files_and_cleans_failures(project, monkeypatch, fail):
     from reelfactory import templates
+    from reelfactory.pipeline import build as pipeline_build
     from reelfactory.render import RenderError
     prod = Product.load(project / "products/test-rack")
     brand = Brand.load(project / "brand.yaml")
-    monkeypatch.setattr(cli.voice, "synthesize", lambda *a, **kw: [SimpleNamespace(duration=1, words=[])])
-    monkeypatch.setattr(cli.voice, "concat", lambda *a, **kw: project / "unused.wav")
-    monkeypatch.setattr(cli.subtitles, "write", lambda *a, **kw: project / "unused.ass")
+    monkeypatch.setattr(pipeline_build.voice, "synthesize", lambda *a, **kw: [SimpleNamespace(duration=1, words=[])])
+    monkeypatch.setattr(pipeline_build.voice, "concat", lambda *a, **kw: project / "unused.wav")
+    monkeypatch.setattr(pipeline_build.subtitles, "write", lambda *a, **kw: project / "unused.ass")
     barrier = threading.Barrier(2)
     def render(shots, ass, track, destination, *args, **kwargs):
         destination.write_bytes(shots[0].photo.name.encode())
         barrier.wait(timeout=15)
         if fail:
             raise RenderError("render failed")
-    monkeypatch.setattr(cli, "render", render)
+    monkeypatch.setattr(pipeline_build, "render", render)
     def build(name):
-        return cli._render_variant(prod, brand, "en", ["9:16"], project / "out",
+        return pipeline_build._render_variant(prod, brand, "en", ["9:16"], project / "out",
                                    SimpleNamespace(tts="silent", no_music=True, preset="ultrafast"),
                                    templates.load("classic"), [Segment("hook", "Hello", "Hello")],
                                    photo_names=[name])
@@ -199,10 +200,11 @@ def test_invalid_image_is_rejected_before_any_product_changes(client, project):
 
 
 def test_unselected_corrupt_image_does_not_block_build(project, monkeypatch):
+    from reelfactory.pipeline import build as pipeline_build
     folder = project / "products/test-rack"
     (folder / "photos/bad.jpg").write_bytes(b"bad")
     calls = []
-    monkeypatch.setattr(cli, "_render_variant", lambda *a, **kw: calls.append(kw) or [])
+    monkeypatch.setattr(pipeline_build, "_render_variant", lambda *a, **kw: calls.append(kw) or [])
     cli.build_one(Product.load(folder), Brand.load(project / "brand.yaml"), "en", ["9:16"],
                   project / "out", SimpleNamespace(tts="silent", template="classic"),
                   segments=[Segment("hook", "Keep my draft", "Draft")], photo_names=["1.jpg"])
@@ -270,7 +272,7 @@ def test_preview_retention_failure_and_clear_preserve_exports(tmp_path):
 def test_invalid_render_settings_return_400_without_rendering(client, monkeypatch, field, value):
     def unexpected(*args, **kwargs):
         pytest.fail("invalid request reached renderer")
-    monkeypatch.setattr(cli, "build_one", unexpected)
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", unexpected)
     response = client.post("/products/test-rack/build", data={
         "lang": "en", "tts": "silent", "seg_vo_en": "Keep these words", "seg_photo_en": "1.jpg",
         field: value})

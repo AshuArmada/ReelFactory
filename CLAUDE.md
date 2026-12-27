@@ -237,6 +237,19 @@ expensive way, mid-render or in a finished video. Checks must stay cheap
 (this runs on every dashboard load) and must never raise; the local-server
 one is a 0.35s TCP connect, not an HTTP request.
 
+### Optional script graph
+
+Install `requirements-ai.txt` and set `REELFACTORY_SCRIPT_GRAPH=1` to run
+`script_graph.py` through `ad_prompt.write_with_length_retry`. Without the
+flag or optional packages the original Python writer runs. Keep both extras
+out of the desktop build. The graph has no checkpointer and starts at most
+six model calls within five minutes. Only fresh AI drafts may get one
+fact correction. Remaining numeric claims stay advisory. Pinned and picked
+copy bypass generation. `langchain_adapter.py` isolates LangChain imports,
+disables LangSmith tracing and leaves retries and telemetry to the clients.
+`tests/evals/test_script_baseline.py` compares synthetic replays with
+`tests/evals/baseline_report.json` offline.
+
 ### The AI writers share one brief (`ad_prompt.py`)
 
 `ai_script.py` / `local_script.py` / `hosted_script.py` are thin,
@@ -497,14 +510,46 @@ describes past posts, not cause. Post cards show the tags as a quiet
   failures to a rotating `<workspace>/logs/reelfactory.log` (2 MB × 5). The
   formatter redacts any value whose env/`.env` name looks like a key, token,
   secret or password, plus bearer tokens and key-shaped strings.
-- **`telemetry.py`** is a `ContextVar` sink: `event()`, `stage()` and the
-  `@traced` decorator emit labels and timings from deep in the pipeline
-  without knowing about Flask. A failing sink is swallowed — observability
-  must never turn a good render into a failure. Pass labels and counts, never
-  provider payloads.
+- Script writers use the dependency-free `llm.py` port over the existing Gemini,
+  local and Inception transports. Pass the workspace root to resolve credentials
+  with `settings.py`. Provider keys take the first nonempty alias in file order.
+  Social and research settings take the last entry, including explicit clears.
+- Record one `LLM completion` event per completed script call. Include the provider,
+  model ID, token counts, elapsed milliseconds (including retries), and finish
+  reason. Keep prompts, response text, keys, endpoints, paths and contact details
+  out of these events. Preserve unreported counts as `None` through the debug API.
+- **`telemetry.py`** keeps the legacy `event()`, `stage()` and `@traced`
+  sink for local Debug and queue progress. Context-local observers receive
+  correlated `trace()`, `generation()` and `score()` records. Give each
+  logical model call one generation and emit HTTP retries as events. Bump
+  `ad_prompt.PROMPT_REVISION` or `photo_analysis.ANALYSIS_REVISION` when their
+  prompts change. Fact-check polling stays out of telemetry.
 - **`web/debugger.py`** (`/debug`) is a read-only, bounded view of those
   events (100 requests, 200 events each), redacted with the same formatter.
   It never executes code or shows stack locals.
+
+### Optional observability and script evaluations
+
+Install `requirements-observability.txt` for Langfuse Cloud or a compatible
+self-hosted server (v4.59+). Set `REELFACTORY_LANGFUSE=1` along with
+`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and an explicit
+`LANGFUSE_BASE_URL` in the synthetic development workspace. The sink
+allowlists metadata and applies `redaction.py`, which Debug and logging also
+use. Product slugs are hashed per workspace. Set
+`REELFACTORY_LANGFUSE_CONTENT=1` only for local development debugging with
+synthetic inputs. Restart after changing the URL or secret of an active
+Langfuse project. CLI and desktop exit have a bounded flush.
+
+Final `.claims.json` sidecars can carry a render `trace_id`. Growth copies
+that ID and can upsert latest views after sync when
+`REELFACTORY_LANGFUSE_GROWTH=1` is also set.
+
+`tests/evals/golden/` holds fictional products and saved outputs for
+deterministic checks in `tests/test_evals.py`. `evals.score_baseline()`
+writes JSON for comparisons. The claim score counts unsupported numeric
+and unit claims. Live runs require `REELFACTORY_LIVE_EVALS=1` and
+`pytest -m evals`. `REELFACTORY_EVAL_WRITER` selects `ai`, `local` or
+`inception`.
 
 ### API settings (`web/api_settings.py`)
 

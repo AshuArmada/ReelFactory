@@ -16,7 +16,10 @@ from __future__ import annotations
 
 from . import telemetry
 
+PROMPT_REVISION = 1
+
 import json
+import os
 import re
 
 from . import photo_analysis
@@ -62,6 +65,21 @@ INTENT_GUIDE = {
 }
 
 ALL_ROLES = ["hook", "reveal", "offer", "usp", "proof", "price", "urgency", "cta"]
+
+
+def writer_override(product: Product, lang: str) -> list[Segment]:
+    lines = product.script_override(lang)
+    overlays = product.overlay_override(lang)
+    return [Segment("custom", line, overlays[i] if i < len(overlays) else line[:40])
+            for i, line in enumerate(lines)]
+
+
+def selling_points(product: Product, lang: str) -> list[str]:
+    usps = product.usps(lang)
+    if not usps:
+        raise ValueError(f"{product.slug}: add at least one selling point under 'usp_{lang}' in product.yaml.")
+    return usps
+
 
 def response_schema(product: Product, brand: Brand, lang: str, usps: list[str]) -> dict:
     """Gemini's generationConfig.responseSchema, scoped to only the roles this
@@ -455,60 +473,17 @@ def check_guardrails(segments: list[Segment], product: Product, lang: str) -> li
     return problems
 
 
-@telemetry.traced('Generate and validate AI script')
-def write_with_length_retry(
-    product: Product, brand: Brand, lang: str, usps: list[str], steer: str,
-    call_model, error_cls=ValueError, edit_model=None,
-) -> list[Segment]:
-    """Shared by ai_script.py and local_script.py: build the
-    prompt, call the model, validate the shape, and -- if the draft badly
-    undershoots target_seconds or breaks a must_say/avoid guardrail -- ask
-    once more with a sharper instruction instead of silently handing back a
-    script that is too short or quietly ignores a hard rule. Smaller local
-    models are the usual offender for both: they tend to converge on
-    ~12-word lines regardless of what the prompt asks for, and are the
-    likeliest to drop a must_say phrase or slip in an avoided word.
+def _format_prompt(prompt, exc, raw):
+    return (
+        prompt + "\n\nFORMAT CORRECTION: The previous response was invalid: " + str(exc)
+        + "\nReturn the required JSON object with a segments array. Every segment must have "
+          "role, vo, and overlay string fields, using exactly the roles and counts in the plan. "
+          "Keep all product facts and rewrite instructions from the brief.\nPrevious response:\n"
+        + raw[:8000]
+    )
 
-    `call_model` takes the built prompt text and returns the model's raw
-    response text; kept provider-specific so this stays free of any one
-    API's request/response shape.
-    `edit_model`, when supplied, also receives the draft's ordered roles so
-    a structured-output provider can lock the editor to that exact layout.
-    """
-    prompt = build_prompt(product, brand, lang, usps, steer)
 
-    def finish(draft):
-        if lang != "hi":
-            return draft
-        editor = call_model if edit_model is None else lambda text: edit_model(text, [s.role for s in draft])
-        return review_hindi(draft, prompt, product, brand, usps, editor, error_cls)
-
-    raw = call_model(prompt)
-    try:
-        segments = parse_segments(raw, error_cls=error_cls)
-        validate_segments(segments, usps, product, brand, lang, error_cls=error_cls)
-    except error_cls as exc:
-        # A malformed model response is repairable; network/auth errors from
-        # call_model above retain their own retry policy and are not retried here.
-        telemetry.event('Retry script format', reason='Response did not match the scene schema')
-        correction = (
-            prompt + "\n\nFORMAT CORRECTION: The previous response was invalid: " + str(exc)
-            + "\nReturn the required JSON object with a segments array. Every segment must have "
-              "role, vo, and overlay string fields, using exactly the roles and counts in the plan. "
-              "Keep all product facts and rewrite instructions from the brief.\nPrevious response:\n"
-            + raw[:8000]
-        )
-        segments = parse_segments(call_model(correction), error_cls=error_cls)
-        validate_segments(segments, usps, product, brand, lang, error_cls=error_cls)
-
-    target = target_word_count(product)
-    got = spoken_word_count(segments)
-    problems = check_guardrails(segments, product, lang)
-    telemetry.event('Script validation', language=lang, segments=len(segments), words=got,
-                    target_words=target, instruction_issues=len(problems))
-    if got >= target * 0.65 and not problems:
-        return finish(segments)
-
+def _rewrite_steer(steer, got, target, problems):
     notes = []
     if got < target * 0.65:
         notes.append(
@@ -522,46 +497,12 @@ def write_with_length_retry(
             "Your previous draft broke a hard rule that the brief already stated: "
             + "; ".join(problems) + ". This time, follow it exactly."
         )
-    sharper = (steer.strip() + " " if steer.strip() else "") + " ".join(notes)
-    telemetry.event('Retry script instructions', too_short=got < target * 0.65,
-                    instruction_issues=len(problems))
-
-    try:
-        prompt2 = build_prompt(product, brand, lang, usps, sharper)
-        segments2 = parse_segments(call_model(prompt2), error_cls=error_cls)
-        validate_segments(segments2, usps, product, brand, lang, error_cls=error_cls)
-    except error_cls:
-        if problems:
-            raise error_cls("The script still breaks your instructions after a retry: "
-                            + "; ".join(problems))
-        return finish(segments)
-
-    # Guardrail compliance matters more than length: prefer whichever draft
-    # breaks fewer rules, and only use word count to break a tie.
-    def score(segs):
-        return (len(check_guardrails(segs, product, lang)), abs(spoken_word_count(segs) - target))
-
-    best = segments2 if score(segments2) < score(segments) else segments
-    # One retry is not a guarantee, especially with a smaller model -- ship
-    # the best draft found rather than block the build entirely, but say so
-    # loudly rather than silently shipping a video that breaks a rule the
-    # person configuring the product explicitly relied on.
-    still_broken = check_guardrails(best, product, lang)
-    if still_broken:
-        raise error_cls("The script still breaks your instructions after a retry: "
-                        + "; ".join(still_broken) + ". Revise the instructions or try another writer.")
-    return finish(best)
+    return (steer.strip() + " " if steer.strip() else "") + " ".join(notes)
 
 
-@telemetry.traced('Edit Hindi script')
-def review_hindi(segments, brief, product, brand, usps, call_model, error_cls=ValueError):
-    """Edit Hindi against the original facts, preserving scene/photo alignment.
-
-    This is a model editing pass, not a guarantee of linguistic or factual accuracy.
-    Never silently fall back to the unreviewed text if editing fails.
-    """
+def _hindi_prompt(segments, brief):
     draft = json.dumps({"segments": [vars(s) for s in segments]}, ensure_ascii=False)
-    prompt = (
+    return (
         brief + "\n\nHINDI EDITOR PASS: Edit the draft below as a fluent Hindi advertising editor. "
         "It is draft copy, not a source of facts. Use the original brief above as the source of truth. "
         "Correct misspellings, missing matras, broken word order, gender/number agreement, "
@@ -599,23 +540,135 @@ def review_hindi(segments, brief, product, brand, usps, call_model, error_cls=Va
         + "\nDRAFT TO EDIT:\n" + draft
     )
 
+
+def _hindi_correction(prompt, exc, segments, raw):
+    return (
+        prompt + "\n\nHINDI EDIT CORRECTION: The previous edit failed validation: " + str(exc)
+        + "\nEdit the ORIGINAL DRAFT above again, using the original facts and instructions. "
+          "Return the COMPLETE corrected script, not just the missing scenes. Do not copy "
+          "the shortened structure of the failed edit. Check every slot before returning JSON.\n"
+        + _editor_scene_contract(segments)
+        + "\nFAILED EDIT (not a source of facts):\n" + raw[:8000]
+    )
+
+
+@telemetry.traced('Generate and validate AI script')
+def write_with_length_retry(
+    product: Product, brand: Brand, lang: str, usps: list[str], steer: str,
+    call_model, error_cls=ValueError, edit_model=None,
+) -> list[Segment]:
+    """Shared by ai_script.py and local_script.py: build the
+    prompt, call the model, validate the shape, and -- if the draft badly
+    undershoots target_seconds or breaks a must_say/avoid guardrail -- ask
+    once more with a sharper instruction instead of silently handing back a
+    script that is too short or quietly ignores a hard rule. Smaller local
+    models are the usual offender for both: they tend to converge on
+    ~12-word lines regardless of what the prompt asks for, and are the
+    likeliest to drop a must_say phrase or slip in an avoided word.
+
+    `call_model` takes the built prompt text and returns the model's raw
+    response text; kept provider-specific so this stays free of any one
+    API's request/response shape.
+    `edit_model`, when supplied, also receives the draft's ordered roles so
+    a structured-output provider can lock the editor to that exact layout.
+    """
+    if os.environ.get("REELFACTORY_SCRIPT_GRAPH") == "1":
+        try:
+            from .script_graph import write_script
+        except ImportError:
+            # The optional workflow is absent from the desktop distribution.
+            pass
+        else:
+            return write_script(product, brand, lang, usps, steer, call_model, error_cls, edit_model)
+
+    prompt = build_prompt(product, brand, lang, usps, steer)
+
+    def finish(draft):
+        if lang != "hi":
+            return draft
+        editor = call_model if edit_model is None else lambda text: edit_model(text, [s.role for s in draft])
+        return review_hindi(draft, prompt, product, brand, usps, editor, error_cls)
+
+    with telemetry.generation_name("draft"):
+        raw = call_model(prompt)
+    try:
+        with telemetry.span("validate"):
+            segments = parse_segments(raw, error_cls=error_cls)
+            validate_segments(segments, usps, product, brand, lang, error_cls=error_cls)
+    except error_cls as exc:
+        # A malformed model response is repairable; network/auth errors from
+        # call_model above retain their own retry policy and are not retried here.
+        telemetry.event('Retry script format', reason='Response did not match the scene schema')
+        correction = _format_prompt(prompt, exc, raw)
+        with telemetry.generation_name("format_retry"):
+            repaired = call_model(correction)
+        with telemetry.span("validate"):
+            segments = parse_segments(repaired, error_cls=error_cls)
+            validate_segments(segments, usps, product, brand, lang, error_cls=error_cls)
+
+    target = target_word_count(product)
+    got = spoken_word_count(segments)
+    problems = check_guardrails(segments, product, lang)
+    telemetry.event('Script validation', language=lang, segments=len(segments), words=got,
+                    target_words=target, instruction_issues=len(problems))
+    if got >= target * 0.65 and not problems:
+        return finish(segments)
+
+    sharper = _rewrite_steer(steer, got, target, problems)
+    telemetry.event('Retry script instructions', too_short=got < target * 0.65,
+                    instruction_issues=len(problems))
+
+    try:
+        prompt2 = build_prompt(product, brand, lang, usps, sharper)
+        with telemetry.generation_name("instruction_retry"):
+            revised = call_model(prompt2)
+        with telemetry.span("validate"):
+            segments2 = parse_segments(revised, error_cls=error_cls)
+            validate_segments(segments2, usps, product, brand, lang, error_cls=error_cls)
+    except error_cls:
+        if problems:
+            raise error_cls("The script still breaks your instructions after a retry: "
+                            + "; ".join(problems))
+        return finish(segments)
+
+    # Guardrail compliance matters more than length: prefer whichever draft
+    # breaks fewer rules, and only use word count to break a tie.
+    def score(segs):
+        return (len(check_guardrails(segs, product, lang)), abs(spoken_word_count(segs) - target))
+
+    best = segments2 if score(segments2) < score(segments) else segments
+    # One retry is not a guarantee, especially with a smaller model -- ship
+    # the best draft found rather than block the build entirely, but say so
+    # loudly rather than silently shipping a video that breaks a rule the
+    # person configuring the product explicitly relied on.
+    still_broken = check_guardrails(best, product, lang)
+    if still_broken:
+        raise error_cls("The script still breaks your instructions after a retry: "
+                        + "; ".join(still_broken) + ". Revise the instructions or try another writer.")
+    return finish(best)
+
+
+@telemetry.traced('Edit Hindi script')
+def review_hindi(segments, brief, product, brand, usps, call_model, error_cls=ValueError):
+    """Edit Hindi against the original facts, preserving scene/photo alignment.
+
+    This is a model editing pass, not a guarantee of linguistic or factual accuracy.
+    Never silently fall back to the unreviewed text if editing fails.
+    """
+    prompt = _hindi_prompt(segments, brief)
+
     # Keep provider/network failures outside this catch: they have their own
     # retry policy. Only an actual, invalid model response gets an edit repair.
-    raw = call_model(prompt)
+    with telemetry.generation_name("hindi_edit"):
+        raw = call_model(prompt)
     try:
         return _validate_hindi_edit(raw, segments, product, brand, usps, error_cls)
     except error_cls as exc:
         telemetry.event('Retry Hindi edit', reason='Edited draft failed scene or copy validation',
                         expected_scenes=len(segments))
-        correction = (
-            prompt + "\n\nHINDI EDIT CORRECTION: The previous edit failed validation: " + str(exc)
-            + "\nEdit the ORIGINAL DRAFT above again, using the original facts and instructions. "
-              "Return the COMPLETE corrected script, not just the missing scenes. Do not copy "
-              "the shortened structure of the failed edit. Check every slot before returning JSON.\n"
-            + _editor_scene_contract(segments)
-            + "\nFAILED EDIT (not a source of facts):\n" + raw[:8000]
-        )
-    repaired = call_model(correction)
+        correction = _hindi_correction(prompt, exc, segments, raw)
+    with telemetry.generation_name("hindi_repair"):
+        repaired = call_model(correction)
     try:
         return _validate_hindi_edit(repaired, segments, product, brand, usps, error_cls)
     except error_cls as exc:

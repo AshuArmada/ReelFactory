@@ -28,7 +28,11 @@ import yaml
 from flask import Flask, redirect, render_template, request, send_from_directory, url_for
 from werkzeug.utils import secure_filename
 
-from .. import cli as rf_cli
+from ..pipeline import build as pipeline_build
+from ..pipeline.build import PRESETS, TTS_CHOICES, shot_photos
+from ..pipeline.options import RenderOptions, WriterOptions
+from ..scripting import service as scripting_service
+from ..scripting.service import SCRIPT_CHOICES
 from .. import preflight
 from .. import photo_analysis
 from .. import script as copywriter
@@ -255,7 +259,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             whatsapp_safe=(form.get("whatsapp_safe") == "on") if form else False,
         )
 
-        if chosen["script"] not in rf_cli.SCRIPT_CHOICES:
+        if chosen["script"] not in SCRIPT_CHOICES:
             chosen["script"] = "template"
 
         photo_names = _ordered_photo_names(products_root, slug)
@@ -270,8 +274,8 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             pass  # The caller presents configuration errors in the normal panel.
         return dict(
             slug=slug, langs=LANGS, aspects=list(ASPECTS),
-            script_choices=rf_cli.SCRIPT_CHOICES, tts_choices=rf_cli.TTS_CHOICES,
-            presets=rf_cli.PRESETS, outputs=_list_outputs(out_root / slug),
+            script_choices=SCRIPT_CHOICES, tts_choices=TTS_CHOICES,
+            presets=PRESETS, outputs=_list_outputs(out_root / slug),
             output_types={name: ("recipe" if name.endswith(".recipe.json") else
                                  "caption" if name.endswith(".txt") else "file")
                           for name in _list_outputs(out_root / slug)},
@@ -436,7 +440,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         raw["music_bpm"] = _as_nonnegative_float(request.form.get("music_bpm"), 0.0)
         raw["music_offset"] = _as_float(request.form.get("music_offset"), 0.0)
         default_tts = request.form.get("default_tts", raw.get("default_tts", "edge"))
-        raw["default_tts"] = default_tts if default_tts in rf_cli.TTS_CHOICES else "edge"
+        raw["default_tts"] = default_tts if default_tts in TTS_CHOICES else "edge"
         raw["voice_delivery"] = request.form.get("voice_delivery", raw.get("voice_delivery", "")).strip()[:1500]
 
         invalid_colors = [label for key, label in BRAND_COLOR_FIELDS if not _HEX_COLOR.fullmatch(raw[key])]
@@ -1031,7 +1035,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         except (ValueError, OSError) as exc:
             return render_template("build.html", **_build_page_ctx(slug, request.form), error=str(exc)), 400
         try:
-            args = _render_args(request.form, brand)
+            args = _render_args(request.form, brand, root=brand_path.parent)
             specs = request.form.getlist("build_versions")
             state = _posted_script_ctx(prod, brand, request.form)
             if state["versions"] and not specs:
@@ -1049,12 +1053,12 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                     segments, photos = _form_rows(request.form, lang, prefix=f"ver{idx}_")
                     runs.append(dict(lang=lang, segments=[asdict(s) for s in segments or []],
                                      photos=photos or [], variant_tag=f"_v{int(idx) + 1}",
-                                     writer=args.script))
+                                     writer=args.script, trace_id=getattr(segments, "trace_id", None)))
             else:
                 for lang in dict.fromkeys(request.form.getlist("lang") or ["hi"]):
                     segments, photos = _form_rows(request.form, lang)
                     runs.append(dict(lang=lang, segments=[asdict(s) for s in segments or []], photos=photos or [],
-                                     writer=args.script))
+                                     writer=args.script, trace_id=getattr(segments, "trace_id", None)))
             queue = app.extensions["render_queue"]
             queue.enqueue(prod, brand, args, request.form.getlist("aspect") or ["9:16"], runs)
             queue.start()
@@ -1081,7 +1085,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                 raise ValueError("Choose a valid output shape.")
             if any(value not in LANGS for value in request.form.getlist("lang")):
                 raise ValueError("Choose a valid language.")
-            args = _render_args(request.form, brand)
+            args = _render_args(request.form, brand, root=brand_path.parent)
         except ValueError as exc:
             return render_template("build.html", **_build_page_ctx(slug, request.form),
                                    **_posted_script_ctx(prod, brand, request.form),
@@ -1123,7 +1127,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                     segs, pics = _form_rows(request.form, lang, prefix=f"ver{idx}_")
                     if not segs:
                         continue
-                    written += rf_cli.build_one(
+                    written += pipeline_build.build_one(
                         prod, brand, lang, aspects, out_root, args,
                         segments=segs, photo_names=pics, variant_tag=f"_v{int(idx) + 1}",
                     )
@@ -1158,7 +1162,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             args.steer += research_note
             for lang in langs:
                 segs, pics = edited.get(lang, (None, None))
-                written += rf_cli.build_one(
+                written += pipeline_build.build_one(
                     prod, brand, lang, aspects, out_root, args,
                     segments=segs, photo_names=pics,
                 )
@@ -1193,15 +1197,15 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             available = {p.name for p in prod.photos}
             if not pics or any(name not in available for name in pics):
                 raise ValueError("Choose an available picture for every scene before previewing.")
-            args = _render_args(request.form, brand)
-            if args.tts not in rf_cli.TTS_CHOICES:
+            args = _render_args(request.form, brand, root=brand_path.parent)
+            if args.tts not in TTS_CHOICES:
                 raise ValueError("Choose a valid voice provider before previewing.")
             args.preview = True
             args.preview_results = []
             args.preset, args.crf = "ultrafast", 26
             with PreviewCache(out_root / slug).job() as preview_root:
-                rf_cli.build_one(prod, brand, lang, [aspect], preview_root, args,
-                                 segments=segments, photo_names=pics)
+                pipeline_build.build_one(prod, brand, lang, [aspect], preview_root, args,
+                          segments=segments, photo_names=pics)
                 if not args.preview_results:
                     raise RenderError("The preview did not produce a video. Please try again.")
                 result = args.preview_results[0]
@@ -1226,11 +1230,9 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             return render_template("build.html", **_build_page_ctx(slug, request.form), error=str(exc)), 400
 
         langs = request.form.getlist("lang") or ["hi"]
-        args = types.SimpleNamespace(
-            script=_selected_script_writer(request.form),
+        args = WriterOptions(
+            root=brand_path.parent, script=_selected_script_writer(request.form),
             steer=request.form.get("steer", ""),
-            gemini_key=None, gemini_backup_key=None,
-            local_url=None, local_model=None, local_key=None,
         )
 
         previews, error = [], None
@@ -1246,7 +1248,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                     continue
                 rewrite_prod = _rewrite_context(prod, lang, args, request.form, previous)
                 args.steer += research_note
-                segments = rf_cli._build_segments(rewrite_prod, brand, lang, args)
+                segments = scripting_service.build_segments(rewrite_prod, brand, lang, args)
                 # A fresh draft has no photo choices of its own, but the ones
                 # already on screen were deliberate -- carry them across by
                 # position so asking for new words doesn't silently reshuffle
@@ -1283,11 +1285,9 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             return render_template("build.html", **_build_page_ctx(slug, request.form), error=str(exc)), 400
 
         langs = request.form.getlist("lang") or ["hi"]
-        args = types.SimpleNamespace(
-            script=_selected_script_writer(request.form),
+        args = WriterOptions(
+            root=brand_path.parent, script=_selected_script_writer(request.form),
             steer=request.form.get("steer", ""),
-            gemini_key=None, gemini_backup_key=None,
-            local_url=None, local_model=None, local_key=None,
         )
 
         versions, error = {}, None
@@ -1299,7 +1299,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                 previous, pics = _form_rows(request.form, lang)
                 rewrite_prod = _rewrite_context(prod, lang, args, request.form, previous)
                 args.steer += research_note
-                drafts = rf_cli._build_segment_variants(rewrite_prod, brand, lang, args, n=VARIANT_COUNT)
+                drafts = scripting_service.build_segment_variants(rewrite_prod, brand, lang, args, n=VARIANT_COUNT)
                 versions[lang] = [_rows(prod, segs,
                     collections.scene_photos(prod, pics) if prod.collection_members else pics) for segs in drafts]
         except (ValueError, GeminiError, LocalLLMError, HostedScriptError) as exc:
@@ -1483,6 +1483,8 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             Segment(s.get("role") or "custom", s.get("vo", ""), s.get("overlay", ""))
             for s in rows
         ]
+        if trace_id := fact_check.clean_trace_id(entry.get("trace_id")):
+            segs = scripting_service.ScriptDraft(segs, trace_id)
         pics = [s.get("photo", "") for s in rows]
         previews = [_preview(prod, brand, lang, segs, pics)]
         restored = request.form.copy()
@@ -1590,13 +1592,18 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def batch_queue():
         data = request.get_json(silent=True) or {}
         slugs, langs = data.get("slugs", []), data.get("langs", ["hi"])
-        if not isinstance(slugs, list) or not isinstance(langs, list) or not all(x in LANGS for x in langs):
-            return {"ok": False, "queued": [], "errors": [{"error": "Choose valid products and languages."}]}, 400
+        writer = data.get("writer", "template")
+        if (not isinstance(slugs, list) or not isinstance(langs, list)
+                or not all(x in LANGS for x in langs) or writer not in SCRIPT_CHOICES):
+            return {"ok": False, "queued": [], "errors": [{"error": "Choose valid products, writer, and languages."}]}, 400
         queued, errors = [], []
         brand = Brand.load(brand_path)
-        args = types.SimpleNamespace(tts=brand.default_tts, voice_rate="", voice_delivery=brand.voice_delivery,
-            preset="medium", no_music=False, script=data.get("writer", "template"), steer="", template=data.get("template") or None,
-            visual_effects="none", effect_strength=.7, keep_temp=False)
+        args = RenderOptions(
+            root=brand_path.parent, tts=brand.default_tts, voice_rate="", voice_delivery=brand.voice_delivery,
+            preset="medium", no_music=False, script=writer, steer="",
+            template=data.get("template") or None,
+            visual_effects="none", effect_strength=.7, keep_temp=False,
+        )
         queue = app.extensions["render_queue"]
         for slug in dict.fromkeys(slugs):
             prod_dir = _safe_product_dir(products_root, slug) if isinstance(slug, str) else None
@@ -1604,13 +1611,23 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                 errors.append({"slug": slug, "error": "Invalid product."}); continue
             try:
                 prod = Product.load(prod_dir)
-                segments_by_lang = {lang: copywriter.build(prod, brand, lang) for lang in langs}
-                photos = [p.name for p in prod.photos]
-                runs = [dict(lang=lang, segments=[asdict(s) for s in segments_by_lang[lang]], photos=photos[:len(segments_by_lang[lang])],
-                             writer="template") for lang in langs]
+                segments_by_lang = {lang: scripting_service.build_segments(prod, brand, lang, args) for lang in langs}
+                photos = [p.name for p in prod.default_photos]
+                if not photos:
+                    raise ValueError("Add at least one product photo before queuing.")
+                runs = [
+                    dict(
+                        lang=lang,
+                        segments=[asdict(s) for s in segments_by_lang[lang]],
+                        photos=[photos[i % len(photos)] for i in range(len(segments_by_lang[lang]))],
+                        writer=writer,
+                        trace_id=getattr(segments_by_lang[lang], "trace_id", None),
+                    )
+                    for lang in langs
+                ]
                 queue.enqueue(prod, brand, args, ["9:16"], runs)
                 queued.append(slug)
-            except (ValueError, OSError) as exc:
+            except (ValueError, OSError, GeminiError, LocalLLMError, HostedScriptError) as exc:
                 errors.append({"slug": slug, "error": str(exc)})
         if queued:
             queue.start()
@@ -1628,10 +1645,11 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                 return {"ok": False, "error": "Choose valid body scenes."}, 400
             body = "\n".join(str(item.get("voice", ""))[:1000] for item in existing if isinstance(item, dict))[:4000]
             prod, brand = Product.load(products_root / slug), Brand.load(brand_path)
-            args = types.SimpleNamespace(script=data.get("writer", "template"),
-                steer=("Write distinct opening hooks that lead naturally into these existing body scenes:\n" + body if body else ""), gemini_key=None,
-                gemini_backup_key=None, local_url=None, local_model=None, local_key=None)
-            drafts = rf_cli._build_segment_variants(prod, brand, lang, args, n=max(count, 3))
+            args = WriterOptions(
+                root=brand_path.parent, script=data.get("writer", "template"),
+                steer=("Write distinct opening hooks that lead naturally into these existing body scenes:\n" + body if body else ""),
+            )
+            drafts = scripting_service.build_segment_variants(prod, brand, lang, args, n=max(count, 3))
             hooks = []
             for draft in drafts:
                 hook = next((s for s in draft if s.role == "hook"), None)
@@ -1700,7 +1718,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             return {"ok": False, "error": f"Write a line of 1 to {TTS_SAMPLE_MAX_CHARS} characters to listen to."}, 400
         if lang not in LANGS:
             return {"ok": False, "error": "Choose a valid language."}, 400
-        if backend not in rf_cli.TTS_CHOICES:
+        if backend not in TTS_CHOICES:
             return {"ok": False, "error": "Choose a valid voice."}, 400
         if rate not in VOICE_RATES:
             return {"ok": False, "error": "Choose a valid speaking pace."}, 400
@@ -1811,18 +1829,18 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
 # ----------------------------------------------------------------- internals
 
 
-def _render_args(form, brand):
+def _render_args(form, brand, *, root: Path | None = None):
     """Share voice and appearance settings between previews and final builds."""
     for key, choices, default in (
-        ("tts", rf_cli.TTS_CHOICES, brand.default_tts),
-        ("preset", rf_cli.PRESETS, "medium"),
+        ("tts", TTS_CHOICES, brand.default_tts),
+        ("preset", PRESETS, "medium"),
         ("template", [""] + rf_templates.available(), ""),
         ("visual_effects", rf_effects.PRESETS, "none"),
     ):
         if form.get(key, default) not in choices:
             raise ValueError(f"Choose a valid {key} option.")
-    return types.SimpleNamespace(
-        tts=form.get("tts", brand.default_tts),
+    return RenderOptions(
+        root=root, tts=form.get("tts", brand.default_tts),
         voice_rate=form.get("voice_rate", "") if form.get("voice_rate", "") in VOICE_RATES else "",
         voice_delivery=form.get("voice_delivery", brand.voice_delivery).strip()[:1500],
         preset=form.get("preset", "medium"), no_music=form.get("no_music") == "on",
@@ -1831,7 +1849,6 @@ def _render_args(form, brand):
         template=form.get("template") or None,
         visual_effects=form.get("visual_effects", "none"),
         effect_strength=rf_effects.parse_strength(form.get("effect_strength", "0.7")),
-        gemini_key=None, gemini_backup_key=None, local_url=None, local_model=None, local_key=None,
         keep_temp=False, warnings=[],
     )
 
@@ -1983,7 +2000,7 @@ def _save_scripts(products_root: Path, slug: str, runs,
         data = _load_saved_scripts(products_root, slug)
         for lang, name, segments, photo_names in runs:
             picks = list(photo_names or [])
-            data.setdefault(lang, []).append({
+            entry = {
                 "name": name,
                 "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
                 "writer": writer,
@@ -1993,7 +2010,10 @@ def _save_scripts(products_root: Path, slug: str, runs,
                      "photo": picks[i] if i < len(picks) else ""}
                     for i, s in enumerate(segments)
                 ],
-            })
+            }
+            if trace_id := fact_check.clean_trace_id(getattr(segments, "trace_id", None)):
+                entry["trace_id"] = trace_id
+            data.setdefault(lang, []).append(entry)
         write_yaml(p, data)
 
 
@@ -2139,6 +2159,8 @@ def _form_rows(form, lang: str, prefix: str = "", *, preserve_edits: bool = Fals
         picked.append(photos[i].strip() if i < len(photos) else "")
     if not segments:
         return None, None
+    if trace_id := fact_check.clean_trace_id(form.get(f"{prefix}script_trace_id_{lang}")):
+        segments = scripting_service.ScriptDraft(segments, trace_id)
     return segments, picked
 
 
@@ -2183,11 +2205,12 @@ def _rows(prod: Product, segments, photo_names=None):
     """Segments as plain dicts for the templates, each carrying the photo it
     will actually be rendered over -- the same assignment `build_one` will
     make, so what the editor shows beside a line is what that line gets."""
-    chosen = rf_cli._shot_photos(prod, len(segments), photo_names)
-    return [
+    chosen = shot_photos(prod, len(segments), photo_names)
+    rows = [
         {"role": s.role, "vo": s.vo, "overlay": s.overlay, "photo": p.name}
         for s, p in zip(segments, chosen)
     ]
+    return scripting_service.ScriptDraft(rows, segments.trace_id) if getattr(segments, "trace_id", None) else rows
 
 
 def _preview(prod: Product, brand: Brand, lang: str, segments, photo_names=None) -> dict:

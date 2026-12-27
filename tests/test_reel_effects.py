@@ -72,7 +72,7 @@ def test_preview_receives_effects_without_changing_look_or_words(client, monkeyp
             {"start": 0, "photo": "2.jpg", "end_card": False}]})
         return [video]
 
-    monkeypatch.setattr(cli, "build_one", build)
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", build)
     response = client.post("/products/test-rack/preview", data=draft(visual_effects="glints", effect_strength="0.35"))
     assert response.status_code == 200, response.json
     args, values = calls[0]
@@ -84,7 +84,7 @@ def test_preview_receives_effects_without_changing_look_or_words(client, monkeyp
 @pytest.mark.parametrize("value", ["nan", "inf", "-0.1", "1.1", "bad"])
 def test_invalid_strength_rejected_before_preview(client, monkeypatch, value):
     from test_reel_preview import draft
-    monkeypatch.setattr("reelfactory.cli.build_one", lambda *a, **k: pytest.fail("Must validate before rendering"))
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", lambda *a, **k: pytest.fail("Must validate before rendering"))
     response = client.post("/products/test-rack/preview", data=draft(effect_strength=value))
     assert response.status_code == 400 and "intensity" in response.json["error"]
 

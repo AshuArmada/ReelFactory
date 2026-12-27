@@ -14,7 +14,7 @@ def queue(app, monkeypatch):
 
 
 def test_queue_route_preserves_review_and_returns_without_render(client, queue, project, monkeypatch):
-    monkeypatch.setattr(cli, "build_one", lambda *a, **k: pytest.fail("Must not render in request"))
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", lambda *a, **k: pytest.fail("Must not render in request"))
     response = client.post("/products/test-rack/queue", data=reviewed())
     assert response.status_code == 200
     assert b"Added to the background render queue" in response.data

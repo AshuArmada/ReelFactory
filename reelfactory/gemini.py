@@ -13,8 +13,7 @@ the same way again on a second key.
 """
 from __future__ import annotations
 
-from . import telemetry
-
+import base64
 import os
 import math
 import re
@@ -26,7 +25,8 @@ from pathlib import Path
 
 import requests
 
-from . import paths
+from . import paths, settings, telemetry
+from .llm import Capabilities, LLMRequest, LLMResult, Usage, completed, observed_completion
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
 ROOT = paths.default_workspace()
@@ -55,8 +55,8 @@ class GeminiQuotaError(GeminiError):
     """The request failed specifically because of a quota / rate limit (HTTP 429)."""
 
 
-def resolve_key(explicit: str | None = None) -> str:
-    key = explicit or os.environ.get("GEMINI_API_KEY") or _load_dotenv_key(_ENV_KEY_NAMES)
+def resolve_key(explicit: str | None = None, root: Path | None = None) -> str:
+    key = explicit or os.environ.get("GEMINI_API_KEY") or _load_dotenv_key(_ENV_KEY_NAMES, root)
     if not key:
         raise GeminiError(
             "No Gemini API key found. Set the GEMINI_API_KEY environment variable "
@@ -66,33 +66,45 @@ def resolve_key(explicit: str | None = None) -> str:
     return key
 
 
-def resolve_backup_key(explicit: str | None = None) -> str | None:
+def resolve_backup_key(explicit: str | None = None, root: Path | None = None) -> str | None:
     """Optional -- returns None (never raises) when no backup key is configured."""
-    return explicit or os.environ.get("GEMINI_API_KEY_BACKUP") or _load_dotenv_key(_ENV_BACKUP_KEY_NAMES)
+    return explicit or os.environ.get("GEMINI_API_KEY_BACKUP") or _load_dotenv_key(_ENV_BACKUP_KEY_NAMES, root)
 
 
-def _load_dotenv_key(names: set) -> str | None:
-    env_path = ROOT / ".env"
-    if not env_path.exists():
-        return None
-    try:
-        text = env_path.read_text(encoding="utf-8-sig")
-    except OSError:
-        return None
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        name, _, value = line.partition("=")
-        name = name.strip().strip("'\"")
-        if name.lower() not in names:
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        if value:
-            return value
-    return None
+def _load_dotenv_key(names: set, root: Path | None = None) -> str | None:
+    return settings.dotenv_value(names, root if root is not None else ROOT)
+
+
+class GeminiClient:
+    capabilities = Capabilities(("en", "hi"), "responseSchema", vision=True)
+
+    def __init__(self, model: str = "gemini-2.5-flash", api_key: str | None = None,
+                 backup_key: str | None = None, root: Path | None = None):
+        self.root = root
+        self.model = model
+        self._key = resolve_key(api_key, root)
+        self._backup = resolve_backup_key(backup_key, root)
+
+    @observed_completion("gemini")
+    def complete(self, request: LLMRequest) -> LLMResult:
+        config = {"temperature": request.temperature}
+        if request.schema is not None:
+            config.update(responseMimeType="application/json", responseSchema=request.schema)
+        parts = [{"text": request.prompt}]
+        for image in request.images:
+            parts.append({"inlineData": {"mimeType": image.mime_type,
+                                         "data": base64.b64encode(image.data).decode("ascii")}})
+        payload = {"contents": [{"parts": parts}], "generationConfig": config}
+        started = time.monotonic()
+        data = generate_content(self.model, self._key, payload, backup_key=self._backup)
+        try:
+            candidate = data["candidates"][0]
+            text = candidate["content"]["parts"][0]["text"]
+            if not isinstance(text, str):
+                raise TypeError("expected text")
+        except (KeyError, IndexError, TypeError) as exc:
+            raise GeminiError(f"Gemini returned no usable text. Raw response: {str(data)[:400]}") from exc
+        return completed(text, "gemini", self.model, Usage.from_gemini(data), started, candidate.get("finishReason"))
 
 
 @telemetry.traced('Gemini API request')
@@ -120,7 +132,7 @@ def _request(model: str, api_key: str, payload: dict, timeout: int) -> dict:
     url = f"{API_ROOT}/{model}:generateContent"
     last_exc: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        telemetry.event('Gemini attempt', attempt=attempt, model=model)
+        telemetry.event('Gemini attempt', attempt=attempt)
         try:
             # Keep credentials out of the URL: requests includes a prepared URL
             # in connection errors, which would otherwise surface the key in the

@@ -185,7 +185,7 @@ def test_chosen_ai_clip_survives_script_save_and_reaches_build(client, project, 
     assert client.post('/products/test-rack/script/save', data=data).status_code == 200
     assert _load_saved_scripts(project / 'products', 'test-rack')['en'][0]['segments'][0]['photo'] == name
     calls = []
-    monkeypatch.setattr(cli, 'build_one', lambda *a, **kw: calls.append(kw) or [])
+    monkeypatch.setattr('reelfactory.pipeline.build.build_one', lambda *a, **kw: calls.append(kw) or [])
     assert client.post('/products/test-rack/build', data=data).status_code == 200
     assert calls[0]['photo_names'] == [name]
     assert calls[0]['segments'][0].vo == 'The original narration stays.'

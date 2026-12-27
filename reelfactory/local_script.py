@@ -7,10 +7,13 @@ brief and is held to the same shape.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import json
 import re
 
 from . import ad_prompt, local_llm
+from .llm import LLMRequest
 from .config import Brand, Product
 from .script import Segment
 
@@ -79,24 +82,14 @@ def build(
     base_url: str | None = None,
     api_key: str | None = None,
     steer: str = "",
+    root: Path | None = None,
 ) -> list[Segment]:
     """Return the ordered segments for one language, written by a local model."""
-    override = product.script_override(lang)
+    override = ad_prompt.writer_override(product, lang)
     if override:
-        ov_text = product.overlay_override(lang)
-        return [
-            Segment("custom", line, ov_text[i] if i < len(ov_text) else line[:40])
-            for i, line in enumerate(override)
-        ]
-
-    usps = product.usps(lang)
-    if not usps:
-        raise ValueError(
-            f"{product.slug}: add at least one selling point under 'usp_{lang}' in product.yaml."
-        )
-
-    url = local_llm.resolve_base_url(base_url)
-    key = local_llm.resolve_key(api_key)
+        return override
+    usps = ad_prompt.selling_points(product, lang)
+    client = local_llm.LocalLLMClient(model, base_url, api_key, root)
     roles = [step["role"] for step in ad_prompt.segment_plan(product, brand, lang, usps)
              for _ in range(step["count"])]
     names = {i + 2: member["facts"][f"name_{lang}"]
@@ -104,22 +97,9 @@ def build(
 
     def call_model(prompt_text: str, scene_roles=None) -> str:
         requested_roles = roles if scene_roles is None else scene_roles
-        data = local_llm.chat_completion(
-            model,
-            messages=[{"role": "user", "content": _scene_output_prompt(prompt_text, requested_roles, names)}],
-            base_url=url,
-            api_key=key,
-            response_format={"type": "json_schema", "json_schema": {
-                "name": "reel_script", "strict": True, "schema": _scene_schema(requested_roles, names),
-            }},
-            temperature=0.9,
-        )
-        try:
-            return data["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError) as exc:
-            raise local_llm.LocalLLMError(
-                f"The local model returned no usable text. Raw response: {str(data)[:400]}"
-            ) from exc
+        request = LLMRequest(_scene_output_prompt(prompt_text, requested_roles, names),
+                             _scene_schema(requested_roles, names))
+        return client.complete(request).text
 
     return ad_prompt.write_with_length_retry(
         product, brand, lang, usps, steer, call_model, error_cls=local_llm.LocalLLMError,

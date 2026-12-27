@@ -46,7 +46,7 @@ def test_brief_reaches_existing_writer_with_sources(growth_client, project, monk
     def writer(prod, brand, lang, args):
         captured.append(args.steer)
         return [Segment(role="hook", vo="Look at this rack", overlay="More space")]
-    monkeypatch.setattr(cli, "_build_segments", writer)
+    monkeypatch.setattr("reelfactory.scripting.service.build_segments", writer)
     response = client.post("/products/test-rack/script", data={"lang": "en", "script": "ai",
         "research_brief_id": brief["id"], "use_research": "on"})
     assert response.status_code == 200
@@ -97,7 +97,7 @@ def test_build_without_preview_receives_research_direction(growth_client, projec
     brief = db.add("brief", {"product": "test-rack", "angle": "Start with a crowded room", "sources": []})
     from reelfactory import cli
     build = Mock(return_value=[])
-    monkeypatch.setattr(cli, "build_one", build)
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", build)
     response = client.post("/products/test-rack/build", data={"lang": "en", "script": "ai", "tts": "silent",
         "research_brief_id": brief["id"], "use_research": "on"})
     assert response.status_code == 200

@@ -244,7 +244,7 @@ def validate_video(path: Path) -> None:
         raise RenderError("This video could not be read. Upload a playable MP4, MOV, M4V or WebM video.") from exc
 
 
-@telemetry.traced('Render scene')
+@telemetry.traced('Render scene', span_name="scene")
 def _render_shot(shot: Shot, idx: int, w: int, h: int, workdir: Path, tpl) -> Path:
     telemetry.event('Scene configuration', scene=idx + 1, seconds=round(shot.duration, 2), width=w, height=h)
     dest = workdir / f"shot{idx:02d}.mp4"
@@ -631,7 +631,7 @@ def _rgb(hex_rgb: str):
         return (0, 0, 0)
 
 
-@telemetry.traced('Compose final video')
+@telemetry.traced('Compose final video', span_name="compose")
 def _compose(
     clips, durations, subtitle_file, voice_track, outfile,
     w, h, workdir, logo, music, music_volume, fonts_dir, crf, preset,

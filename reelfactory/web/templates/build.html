@@ -110,6 +110,9 @@
 
 {% macro editable_rows(lang, segments, prefix='') %}
   {% set key = prefix ~ lang %}
+          {% if segments.trace_id %}
+          <input type="hidden" name="{{ prefix }}script_trace_id_{{ lang }}" value="{{ segments.trace_id }}">
+          {% endif %}
           <nav class="scene-timeline" aria-label="{{ lang_names.get(lang, lang) }} scenes" hidden></nav>
           <ol class="segment-rows" data-lang="{{ key }}">
             {% for seg in segments %}
@@ -385,6 +388,9 @@
                   </li>
                 {% endfor %}
               </ol>
+              {% if segs.trace_id %}
+                <input type="hidden" name="ver{{ version_idx }}_script_trace_id_{{ lang }}" value="{{ segs.trace_id }}">
+              {% endif %}
               {% for seg in segs %}
                 <input type="hidden" name="ver{{ version_idx }}_seg_role_{{ lang }}" value="{{ seg.role }}">
                 <input type="hidden" name="ver{{ version_idx }}_seg_vo_{{ lang }}" value="{{ seg.vo }}">

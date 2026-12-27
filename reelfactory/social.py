@@ -7,6 +7,8 @@ from urllib.parse import quote, urlsplit
 
 import requests
 
+from . import settings
+
 PLATFORMS = {"instagram": "Instagram", "instagram-standalone": "Instagram",
              "facebook": "Facebook", "youtube": "YouTube"}
 DEFAULT_URL = "https://api.postiz.com/public/v1"
@@ -21,13 +23,8 @@ class SocialError(ValueError):
 def setting(root: Path, name: str, default="") -> str:
     if name in os.environ:
         return os.environ[name].strip()
-    path = Path(root) / ".env"
-    if path.exists():
-        for line in reversed(path.read_text(encoding="utf-8-sig").splitlines()):
-            key, sep, value = line.strip().partition("=")
-            if sep and key.strip().lower() == name.lower():
-                return value.strip().strip("\"'")
-    return default
+    value = settings.dotenv_value({name.lower()}, root, last=True)
+    return default if value is None else value
 
 
 def safe_url(value: str) -> str:

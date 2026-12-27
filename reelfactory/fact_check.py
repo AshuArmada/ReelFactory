@@ -242,7 +242,13 @@ def clean_creative(value) -> dict:
     return out
 
 
-def claims_manifest(product: Product, brand: Brand, runs) -> dict:
+def clean_trace_id(value) -> str | None:
+    if isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{32}", value) and int(value, 16):
+        return value.lower()
+    return None
+
+
+def claims_manifest(product: Product, brand: Brand, runs, *, trace_id=None) -> dict:
     """A JSON-ready record of what each script claimed and what it rests on.
 
     Only fact fields are copied (see ``grounded_facts``): never brand voice,
@@ -262,11 +268,14 @@ def claims_manifest(product: Product, brand: Brand, runs) -> dict:
                        for claim, _family_name, _numbers in _claims(str((seg if isinstance(seg, dict) else vars(seg)).get(name) or ""))],
             **result,
         })
+        if isinstance(run, dict) and (linked := clean_trace_id(run.get("trace_id"))):
+            checked[-1]["trace_id"] = linked
     return {
         "schema": 1,
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "product": product.slug,
         "facts": grounded_facts(product, brand),
         "runs": checked,
+        **({"trace_id": linked} if (linked := clean_trace_id(trace_id)) else {}),
         "advisory": True,
     }

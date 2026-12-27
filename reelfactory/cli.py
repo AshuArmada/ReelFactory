@@ -23,31 +23,29 @@ import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import ai_script, desktop, paths
+from . import paths
 from . import calendar as cal
-from . import local_script
-from . import hosted_script
-from .hosted_script import HostedScriptError
 from . import script as copywriter
-from . import stock
-from . import effects, subtitles, templates, voice
+from . import stock, voice
+from . import effects, subtitles, templates
 from .config import Brand, INTENTS, Product
-from .storage import atomic_text, file_lock
 from .gemini import GeminiError
+from .hosted_script import HostedScriptError
 from .local_llm import LocalLLMError
-from .stock import StockError
-from .render import (
-    ASPECTS, PRESET_CRF, RenderError, Shot, WHATSAPP_MAX_BYTES, WHATSAPP_WARN_SECONDS,
-    end_card as make_end_card, is_video, photo_notes, plan as plan_shots, probe_photos, render,
-    whatsapp_size,
+from .pipeline.build import (
+    PRESETS, TTS_CHOICES, _describe, _effective_intent, _free_path, _render_variant,
+    _script_tag, _shot_photos, _warn, _write_claims, build_one,
 )
+from .render import ASPECTS, PRESET_CRF, RenderError, is_video
 from .runner import Runner
+from .scripting.service import (
+    SCRIPT_CHOICES, build_segment_variants as _build_segment_variants,
+    build_segments as _build_segments, draft_session,
+)
+from .stock import StockError
 from .voice import TTSError
 
 ROOT = paths.default_workspace()
-TTS_CHOICES = ["edge", "gtts", "gemini", "elevenlabs", "silent"]
-SCRIPT_CHOICES = ["template", "ai", "local", "inception"]
-PRESETS = list(PRESET_CRF)
 WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 
 
@@ -160,11 +158,17 @@ def main(argv=None) -> int:
 
     args = ap.parse_args(argv)
     try:
-        return DISPATCH[args.cmd](args)
+        brand_path = getattr(args, "brand", None)
+        with telemetry.workspace(Path(brand_path).resolve().parent if brand_path else None):
+            return DISPATCH[args.cmd](args)
     except (ValueError, FileNotFoundError, TTSError, RenderError, GeminiError,
             LocalLLMError, HostedScriptError, StockError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    finally:
+        if args.cmd != "desktop":
+            from .langfuse_sink import flush
+            flush()
 
 
 def _render_flags(parser) -> None:
@@ -220,7 +224,9 @@ def _script_flags(parser) -> None:
 # --------------------------------------------------------------------- commands
 
 
+@draft_session()
 def cmd_script(args) -> int:
+    args.root = Path(args.brand).resolve().parent
     brand = Brand.load(args.brand)
     langs = _split(args.lang, copywriter.LANGS, "language")
     for prod in [Product.load(x) for x in _expand(args.products)]:
@@ -249,6 +255,7 @@ def cmd_script(args) -> int:
 
 
 def cmd_build(args) -> int:
+    args.root = Path(args.brand).resolve().parent
     brand = Brand.load(args.brand)
     langs = _split(args.lang, copywriter.LANGS, "language")
     aspects = _split(args.aspect, ASPECTS, "aspect ratio")
@@ -454,6 +461,7 @@ def cmd_queue(args) -> int:
 
 
 def cmd_run(args) -> int:
+    args.root = Path(args.brand).resolve().parent
     brand = Brand.load(args.brand)
     entries = cal.load(args.calendar)
     state = cal.State.load(args.state)
@@ -516,406 +524,8 @@ def cmd_serve(args) -> int:
 # ---------------------------------------------------------------------- shared
 
 
-@telemetry.traced('Write script')
-def _build_segments(prod: Product, brand: Brand, lang: str, args, variant: int = 0):
-    source = getattr(args, "script", "template")
-    telemetry.event('Script configuration', writer=source, language=lang, product=prod.slug,
-                    photos=len(prod.photos), products=len(prod.collection_members) or 1,
-                    explicit_override=bool(prod.script_override(lang)))
-    if source not in SCRIPT_CHOICES:
-        raise ValueError("Choose an available script writer: template, Gemini, Local model, Inception.")
-    intent = getattr(args, "intent", None)
-    steer = (getattr(args, "steer", "") or "").strip()
-    if intent:
-        # Every writer reads the intent off the product, so overriding it here
-        # keeps one code path for "what is this video for".
-        prod = dataclasses.replace(prod, intent=intent)
-    if source == "ai":
-        return ai_script.build(
-            prod, brand, lang,
-            model=brand.gemini_script_model or ai_script.DEFAULT_MODEL,
-            api_key=getattr(args, "gemini_key", None),
-            backup_key=getattr(args, "gemini_backup_key", None),
-            steer=steer,
-        )
-    if source == "local":
-        return local_script.build(
-            prod, brand, lang,
-            model=getattr(args, "local_model", None) or brand.local_script_model or local_script.DEFAULT_MODEL,
-            base_url=getattr(args, "local_url", None) or brand.local_base_url or None,
-            api_key=getattr(args, "local_key", None),
-            steer=steer,
-        )
-    if source in hosted_script.PROVIDERS:
-        return hosted_script.build(prod, brand, lang, source, steer=steer)
-    # The template writer has no model to steer; it picks a fresh hook each
-    # time, so asking again is still how you get a different opening line.
-    return copywriter.build(prod, brand, lang, variant)
-
-
-def _build_segment_variants(prod: Product, brand: Brand, lang: str, args, n: int = 3):
-    """Up to n different drafts of the same script, for the web UI's
-    write-several-and-pick view.
-
-    The template writer is deterministic per product (repeat builds stay
-    identical on purpose) so calling it n times would just return n copies of
-    the same script; give each variant its own derived seed instead. The AI
-    writers already sample at temperature 0.9, so calling them again is
-    enough on its own -- except when a product pins an exact script via
-    script_override, which is fixed text with nothing to vary.
-
-    Duplicates (a template pool small enough to repeat, or two AI calls that
-    happened to land on the same wording) are dropped, so the picker never
-    shows two options that read identically -- the list can come back shorter
-    than n, but never with a repeat.
-    """
-    if prod.script_override(lang):
-        return [_build_segments(prod, brand, lang, args)]
-
-    source = getattr(args, "script", "template")
-    drafts = []
-    for i in range(n):
-        if source == "template":
-            seed = zlib.crc32(f"{prod.slug}-variant-{i}".encode("utf-8"))
-            drafts.append(_build_segments(dataclasses.replace(prod, seed=seed), brand, lang, args))
-        else:
-            drafts.append(_build_segments(prod, brand, lang, args))
-
-    seen, unique = set(), []
-    for segs in drafts:
-        key = tuple((s.role, s.vo, s.overlay) for s in segs)
-        if key not in seen:
-            seen.add(key)
-            unique.append(segs)
-    return unique
-
-
-def _effective_intent(prod: Product, brand: Brand, args) -> str:
-    return getattr(args, "intent", None) or prod.resolve_intent(brand)
-
-
-def _script_tag(source: str, intent: str = "") -> str:
-    writer = {"ai": "Gemini script", "local": "local model script", "inception": "Inception script"}.get(source)
-    bits = [b for b in (writer, f"intent: {intent}" if intent else "") if b]
-    return f"  ({', '.join(bits)})" if bits else ""
-
-
-@telemetry.traced('Build reel')
-def build_one(prod: Product, brand: Brand, lang: str, aspects, outroot: Path, args,
-              segments=None, variant_tag: str = "", photo_names=None, writer: str | None = None):
-    """Render every requested aspect ratio of one product in one language.
-
-    Pass `segments` to render an exact script -- the web UI does this when the
-    words have been edited by hand, so the render uses what is on screen
-    rather than asking the writer for a fresh (and different) draft.
-
-    `photo_names` picks the photo for each line by filename, one per segment,
-    instead of cycling through the product's photos in order. The web UI's
-    script editor shows a thumbnail per line and sends this, so what you saw
-    beside each line is what that line is rendered over.
-
-    `writer` names who drafted `segments` (template/ai/local/inception) for
-    the per-video creative record; it defaults to ``args.script``. The
-    background queue passes the writer recorded at review time, because by
-    then the script is fixed text and ``args.script`` no longer describes it.
-
-    `variant_tag` (e.g. "_v2") is folded into the video filename only, so
-    the web UI can build one video per script version someone picked from
-    the compare view without each one overwriting the last.
-
-    With --variants N this renders N versions differing only in their opening
-    line. The first keeps the usual filename so nothing downstream changes; the
-    rest get a _v2, _v3 suffix.
-    """
-    edited = segments is not None
-    if lang not in copywriter.LANGS or not aspects or any(aspect not in ASPECTS for aspect in aspects):
-        raise ValueError("Choose a valid language and output shape.")
-    telemetry.event('Build configuration', product=prod.slug, language=lang, aspects=','.join(aspects),
-                    narration=args.tts, edited_script=edited)
-    print(f"\n>> {prod.slug} [{lang}]"
-          + ("  (edited script)" if edited else _script_tag(getattr(args, "script", "template"))))
-    # Checked before writing a script or paying for TTS: a bad photo would
-    # otherwise only surface deep into the render, after that work is done.
-    selected_media = _shot_photos(prod, len(segments), photo_names) if edited else prod.default_photos
-    if not selected_media:
-        raise ValueError("Choose scene media explicitly to include generated AI clips, or add a product photo.")
-    sizes = probe_photos([p for p in selected_media if not is_video(p)])
-    # Not fatal -- a soft or badly cropped photo still makes a video, and the
-    # call on whether that matters is the user's. But it is said here, before
-    # the minutes are spent, rather than left to be discovered in the result.
-    for note in photo_notes(sizes, ASPECTS[aspects[0]]):
-        for problem in note.problems:
-            print(f"   note: {note.name} ({note.width}x{note.height}) — {problem}")
-    tpl = getattr(args, "render_template", None)
-    if tpl is None:
-        tpl = templates.with_effects(
-            templates.load(getattr(args, "template", None) or prod.resolve_template(brand)),
-            getattr(args, "visual_effects", None), getattr(args, "effect_strength", None))
-    wanted = 1 if edited else max(1, int(getattr(args, "variants", 1) or 1))
-
-    written, seen = [], []
-    for v in range(wanted):
-        draft = segments if edited else _build_segments(prod, brand, lang, args, v)
-        spoken = [s.vo for s in draft]
-        if spoken in seen:
-            # Nothing to test: a product with a script_ override, or a pool of
-            # openings smaller than the number of variants asked for.
-            print(f"   variant {v + 1} came out the same as an earlier one, skipping")
-            continue
-        if not seen:
-            _describe(prod, tpl, draft)
-        seen.append(spoken)
-        if wanted > 1:
-            print(f"   -- variant {v + 1}: \"{draft[0].vo}\"")
-        tag = variant_tag or ("" if v == 0 else f"_v{v + 1}")
-        picks = photo_names
-        if prod.collection_members:
-            from .collections import render_photos
-            # Validate before synthesizing audio or starting a render.
-            picks = render_photos(prod, draft, photo_names)
-        written += _render_variant(
-            prod, brand, lang, aspects, outroot, args, tpl, draft, tag,
-            photo_names=picks, writer=writer,
-        )
-    return written
-
-
-def _describe(prod: Product, tpl, segments) -> None:
-    n_clips = sum(1 for p in prod.photos if is_video(p))
-    sources = (f"{len(prod.photos) - n_clips} photo(s) + {n_clips} clip(s)"
-               if n_clips else f"{len(prod.photos)} photo(s)")
-    print(f"   {len(segments)} segments, {sources}, '{tpl.name}' look")
-    # The end card takes the last slot, so it is one fewer photo on screen.
-    on_screen = len(segments) - (1 if tpl.end_card else 0)
-    reused = on_screen - len(prod.photos)
-    if reused > 0:
-        print(f"   {reused} photo(s) will be shown twice -- add more for more variety")
-
-
-@telemetry.traced('Render version')
-def _render_variant(prod: Product, brand: Brand, lang: str, aspects, outroot: Path,
-                    args, tpl, segments, variant_tag: str = "", photo_names=None,
-                    writer: str | None = None):
-    whatsapp = bool(getattr(args, "whatsapp_safe", False))
-    tmp = Path(tempfile.mkdtemp(prefix=f"rf_{prod.slug}_{lang}_"))
-    outdir = outroot / prod.slug
-    outdir.mkdir(parents=True, exist_ok=True)
-    written = []
-    try:
-        voice_label = brand.gemini_voice if args.tts == "gemini" else brand.voice(lang)
-        if args.tts == "elevenlabs":
-            voice_label = getattr(brand, f"elevenlabs_voice_{lang}", "")
-        print(f"   voicing with '{args.tts}' ({voice_label})")
-        telemetry.event('Narration configuration', backend=args.tts, language=lang, segments=len(segments))
-        clips = voice.synthesize(
-            [s.vo for s in segments], lang, brand.voice(lang),
-            getattr(args, "voice_rate", "") or brand.rate(lang),
-            tmp / "vo", backend=args.tts,
-            gemini_voice=brand.gemini_voice, gemini_model=brand.gemini_tts_model,
-            gemini_key=getattr(args, "gemini_key", None),
-            gemini_backup_key=getattr(args, "gemini_backup_key", None),
-            elevenlabs_voice=getattr(brand, f"elevenlabs_voice_{lang}", ""),
-            elevenlabs_model=brand.elevenlabs_model,
-            delivery=getattr(args, "voice_delivery", "") or brand.voice_delivery or voice.DEFAULT_DELIVERY,
-        )
-        telemetry.event('Narration ready', backend=args.tts, language=lang, clips=len(clips),
-                        speech_seconds=round(sum(c.duration for c in clips), 2))
-        # Pacing follows the beat, not a fixed metronome: the hook is left
-        # hanging, the benefit lines run on. Beat snapping may then adjust those
-        # gaps, so the voice track gets the final pauses returned by the plan.
-        gaps = voice.pauses_for([s.role for s in segments])
-        bpm = brand.music_bpm if (brand.music and not getattr(args, "no_music", False)) else 0.0
-        shot_lens, timings, pauses = plan_shots(
-            [c.duration for c in clips], gaps, tpl.transition_seconds,
-            bpm=bpm, beat_offset=brand.music_offset,
-        )
-        if bpm:
-            print(f"   cuts pulled onto the beat at {bpm:g} bpm")
-        if whatsapp:
-            runtime = sum(shot_lens) - tpl.transition_seconds * max(0, len(shot_lens) - 1)
-            print(f"   WhatsApp-ready export: 720p, sized to stay under "
-                  f"{WHATSAPP_MAX_BYTES // (1024 * 1024)} MB")
-            if runtime > WHATSAPP_WARN_SECONDS:
-                _warn(args, f"This video runs {runtime:.0f}s. WhatsApp Status plays only the first "
-                            f"{WHATSAPP_WARN_SECONDS:.0f}s; trim the script if it is meant for Status.")
-        track = voice.concat(clips, tmp / "voice.wav", pauses)
-        photos = _shot_photos(prod, len(segments), photo_names)
-        use_end_card = tpl.end_card and (not prod.collection_members or segments[-1].role == "cta")
-
-        # Word timings only come back from the 'edge' backend; the rest fall
-        # back to the static overlay, which Cue does on its own when words==[].
-        cues = [subtitles.Cue(s.role, s.overlay, c.words) for s, c in zip(segments, clips)]
-        # The money beats are where an accent hit belongs; it lands as the text
-        # appears, which is a touch before the line is spoken.
-        accent_at = [t[0] for s, t in zip(segments, timings) if s.role in ("price", "offer")]
-        timed = sum(1 for c in cues if c.words and c.role in subtitles.KARAOKE_ROLES)
-        if timed:
-            print(f"   {timed} caption(s) timed word by word")
-
-        for aspect in aspects:
-            if callable(getattr(args, "cancelled", None)) and args.cancelled():
-                print("   stopping after the last completed video")
-                break
-            w, h = ASPECTS[aspect]
-            if getattr(args, "preview", False):
-                scale = min(1.0, 640 / max(w, h))
-                w, h = max(2, round(w * scale / 2) * 2), max(2, round(h * scale / 2) * 2)
-            if whatsapp:
-                # Subtitles and the end card are laid out at the delivered size.
-                w, h = whatsapp_size(w, h)
-            tag = aspect.replace(":", "x")
-            ass = subtitles.write(
-                tmp / f"text_{tag}.ass",
-                cues, timings, w, h,
-                brand.primary_color, brand.text_color, lang,
-                font=brand.font_hi if lang == "hi" else brand.font_en,
-                kicker=brand.name if brand.watermark and not brand.logo else None,
-                end_card=use_end_card,
-            )
-            shots = [Shot(p, d) for p, d in zip(photos, shot_lens)]
-            if use_end_card and shots:
-                # The closing line lands on the brand's own card rather than on
-                # whichever photo the cycle happened to reach.
-                card = make_end_card(w, h, tmp, brand.secondary_color)
-                shots[-1] = Shot(card, shots[-1].duration, still=True)
-            suffix = "_wa" if whatsapp else ""
-            dest = _free_path(outdir, f"{prod.slug}_{lang}{variant_tag}_{tag}{suffix}", ".mp4")
-            print(f"   rendering {aspect} -> {dest.name}")
-            staging = None
-            try:
-                with tempfile.NamedTemporaryFile(dir=outdir, prefix=".render-", suffix=".mp4", delete=False) as stream:
-                    staging = Path(stream.name)
-                if callable(getattr(args, "on_video_start", None)):
-                    args.on_video_start()
-                render(
-                    shots, ass, track, staging, (w, h), tmp,
-                    logo=brand.logo,
-                    music=None if args.no_music else brand.music,
-                    music_volume=brand.music_volume,
-                    scrim_color=brand.secondary_color,
-                    preset=args.preset,
-                    crf=getattr(args, "crf", None),
-                    template=tpl,
-                    accent_times=accent_at,
-                    whatsapp_safe=whatsapp,
-                )
-                os.replace(staging, dest)
-            except BaseException:
-                dest.unlink(missing_ok=True)
-                raise
-            finally:
-                if staging is not None:
-                    staging.unlink(missing_ok=True)
-            written.append(dest)
-            if whatsapp and dest.stat().st_size > WHATSAPP_MAX_BYTES:
-                _warn(args, f"{dest.name} came out at {dest.stat().st_size / (1024 * 1024):.1f} MB, over "
-                            "WhatsApp's 16 MB limit; a shorter script will fit.")
-            if not getattr(args, "preview", False):
-                creative = {
-                    "template": tpl.name, "lang": lang, "aspect": aspect, "variant_tag": variant_tag,
-                    "writer": writer if writer is not None else getattr(args, "script", "template"),
-                    "whatsapp_safe": whatsapp,
-                }
-                _write_claims(dest, prod, brand, lang, segments, variant_tag, creative)
-            if getattr(args, "preview_results", None) is not None:
-                args.preview_results.append({
-                    "path": dest, "lang": lang, "aspect": aspect,
-                    "scenes": [
-                        {"start": timing[2], "photo": photo.name,
-                         "end_card": bool(use_end_card and i == len(segments) - 1)}
-                        for i, (timing, photo) in enumerate(zip(timings, photos))
-                    ],
-                })
-            telemetry.event('Video saved', aspect=aspect, filename=dest.name)
-
-        # Only the opening line differs between variants, and the caption never
-        # quotes it -- one caption serves them all. The web UI may build any
-        # picked version by itself, so write the shared caption every time.
-        cap = outdir / f"{prod.slug}_{lang}_caption.txt"
-        with file_lock(cap):
-            atomic_text(cap, copywriter.caption(prod, brand, lang))
-        written.append(cap)
-    finally:
-        if getattr(args, "keep_temp", False):
-            print(f"   temp kept at {tmp}")
-        else:
-            shutil.rmtree(tmp, ignore_errors=True)
-    return written
-
-
-def _warn(args, message: str) -> None:
-    """Print a non-fatal note; the web UI also collects it via ``args.warnings``."""
-    print(f"   warning: {message}")
-    notes = getattr(args, "warnings", None)
-    if isinstance(notes, list) and message not in notes:
-        notes.append(message)
-
-
-def _write_claims(video: Path, prod: Product, brand: Brand, lang: str, segments, variant_tag: str,
-                  creative: dict | None = None) -> None:
-    """`<video>.claims.json`: what this video's script claimed, checked
-    against the product facts (fact_check.py), plus the creative choices it
-    was made with (look, writer, language, shape, version, WhatsApp size) so
-    Growth can line results up against them. A sidecar, not part of the
-    returned file list, and advisory: failing to write it never fails a
-    finished render."""
-    from . import fact_check
-    run = {"lang": lang, "variant_tag": variant_tag, "creative": creative or {},
-           "segments": [{"role": s.role, "vo": s.vo, "overlay": s.overlay} for s in segments]}
-    try:
-        atomic_text(video.with_suffix(".claims.json"), json.dumps(
-            fact_check.claims_manifest(prod, brand, [run]), ensure_ascii=False, indent=2))
-    except (OSError, TypeError, ValueError) as exc:
-        print(f"   note: could not write the claims record ({exc})")
-
-
-def _shot_photos(prod: Product, count: int, photo_names=None):
-    """One photo per line. Without an explicit choice the product's photos
-    cycle in order, which is what the CLI has always done; with one, each
-    named file is looked up and anything unrecognised (a photo deleted since
-    the script was written) quietly falls back to the cycled default."""
-    defaults = prod.default_photos
-    if not defaults and count:
-        by_name = {p.name: p for p in prod.photos}
-        if photo_names and len(photo_names) == count and all(name in by_name for name in photo_names):
-            return [by_name[name] for name in photo_names]
-        raise ValueError("Choose scene media explicitly to include generated AI clips, or add a product photo.")
-    fallback = [defaults[i % len(defaults)] for i in range(count)]
-    if prod.collection_members:
-        from .collections import scene_photos
-        by_name = {p.name: p for p in prod.photos}
-        collection_defaults = scene_photos(prod, photo_names)
-        fallback = [by_name[collection_defaults[min(i, len(collection_defaults) - 1)]] for i in range(count)]
-    if not photo_names:
-        return fallback
-    by_name = {p.name: p for p in prod.photos}
-    return [
-        by_name.get(photo_names[i] if i < len(photo_names) else "", fallback[i])
-        for i in range(count)
-    ]
-
-
-def _free_path(outdir: Path, stem: str, suffix: str) -> Path:
-    """`stem.mp4`, or `stem_2.mp4`, `stem_3.mp4`... if that name is taken.
-
-    Rebuilding the same product/language/shape is the normal way to work --
-    build it, watch it, change a word, build again. Writing to a fixed name
-    made that loop destroy the previous take with no warning, including the
-    one you might have preferred. Old files are never touched; deleting them
-    is a deliberate act, and the build page has a button for it."""
-    n = 1
-    while True:
-        candidate = outdir / f"{stem}{'' if n == 1 else '_' + str(n)}{suffix}"
-        try:
-            with candidate.open("xb"):
-                pass
-            return candidate
-        except (FileExistsError, IsADirectoryError):
-            n += 1
-        except PermissionError:
-            if not candidate.exists():
-                raise
-            n += 1
+# Core script-building and render helpers live in scripting/service.py and pipeline/build.py.
+# Thin imports above keep direct cli.* symbols working cleanly.
 
 
 def _warn_font(langs, brand: Brand) -> None:
@@ -973,6 +583,7 @@ def _expand(paths):
 
 
 def cmd_desktop(args) -> int:
+    from . import desktop
     return desktop.launch(
         workspace=args.workspace,
         brand_path=args.brand,

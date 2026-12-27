@@ -17,9 +17,14 @@ import time
 from types import SimpleNamespace
 import uuid
 
-from . import cli, fact_check, telemetry, templates
+from . import fact_check, telemetry, templates
+from .scripting.service import ScriptDraft
 from .config import Brand, Product
 from .growth import Store, digest, now
+from .pipeline import build as pipeline_build
+from .pipeline.options import RenderOptions
+from .render import ASPECTS
+from .scripting.service import SCRIPT_CHOICES
 from .script import LANGS, Segment
 from .storage import atomic_text, file_lock
 
@@ -80,7 +85,7 @@ class RenderQueue:
             raise ValueError("The queue holds up to 25 waiting or active jobs. Finish or cancel a job first.")
 
     def enqueue(self, product, brand, args, aspects, runs):
-        if not aspects or any(a not in cli.ASPECTS for a in aspects):
+        if not aspects or any(a not in ASPECTS for a in aspects):
             raise ValueError("Choose a valid output shape.")
         if not runs or len(runs) > 12:
             raise ValueError("Queue between one and twelve reviewed scripts at a time.")
@@ -88,7 +93,7 @@ class RenderQueue:
         for run in runs:
             if run["lang"] not in LANGS or not run["segments"]:
                 raise ValueError("Generate and review a script for each selected language before queuing.")
-            if run.get("writer", "") not in ("", *cli.SCRIPT_CHOICES):
+            if run.get("writer", "") not in ("", *SCRIPT_CHOICES):
                 raise ValueError("Choose an available script writer.")
             if (len(run["photos"]) != len(run["segments"])
                     or any(p not in available for p in run["photos"])):
@@ -102,6 +107,13 @@ class RenderQueue:
         look = templates.with_effects(look, getattr(args, "visual_effects", None),
                                       getattr(args, "effect_strength", None))
         settings = render_settings(args)
+        normalized_runs = []
+        for run in runs:
+            clean_run = {key: value for key, value in run.items() if key != "trace_id"}
+            if trace_id := fact_check.clean_trace_id(run.get("trace_id")):
+                clean_run["trace_id"] = trace_id
+            normalized_runs.append(clean_run)
+        runs = normalized_runs
         snapshot_id = uuid.uuid4().hex
         snapshots = self.root / "snapshots"
         snapshots.mkdir(exist_ok=True)
@@ -291,15 +303,28 @@ class RenderQueue:
             data = dict(recipe["product"], dir=base, photos=[base / "photos" / n for n in recipe["product"]["photos"]])
             brand_data = {k: str(base / v["asset"]) if isinstance(v, dict) and "asset" in v else v
                           for k, v in recipe["brand"].items()}
-            args = SimpleNamespace(**recipe["settings"], script="template", steer="", keep_temp=False,
-                                   gemini_key=None, gemini_backup_key=None, local_key=None,
-                                   render_template=templates.Template(**recipe["look"]), cancelled=cancelled,
-                                   on_video_start=video_started)
+            args = RenderOptions(
+                root=self.root.parent,
+                tts=recipe["settings"].get("tts", "edge"),
+                preset=recipe["settings"].get("preset", "medium"),
+                voice_rate=recipe["settings"].get("voice_rate", ""),
+                voice_delivery=recipe["settings"].get("voice_delivery", ""),
+                no_music=bool(recipe["settings"].get("no_music", False)),
+                visual_effects=recipe["settings"].get("visual_effects", "none"),
+                effect_strength=recipe["settings"].get("effect_strength", 0.7),
+                whatsapp_safe=bool(recipe["settings"].get("whatsapp_safe", False)),
+                script="template", steer="", keep_temp=False,
+                render_template=templates.Template(**recipe["look"]),
+                cancelled=cancelled, on_video_start=video_started,
+            )
             for run in recipe["runs"]:
                 if cancelled():
                     break
-                written = cli.build_one(Product(**data), Brand(**brand_data), run["lang"], recipe["aspects"],
-                    self.out_root, args, segments=[Segment(**s) for s in run["segments"]],
+                segments = [Segment(**segment) for segment in run["segments"]]
+                if trace_id := fact_check.clean_trace_id(run.get("trace_id")):
+                    segments = ScriptDraft(segments, trace_id)
+                written = pipeline_build.build_one(Product(**data), Brand(**brand_data), run["lang"], recipe["aspects"],
+                    self.out_root, args, segments=segments,
                     photo_names=run["photos"], variant_tag=run.get("variant_tag", ""),
                     writer=run.get("writer", ""))
                 for path in written:
