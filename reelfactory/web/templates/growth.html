@@ -52,11 +52,41 @@
       <div class="growth-brief-entry">
         <label>Your reel angle<textarea name="angle" required minlength="10" maxlength="4000" rows="3" placeholder="Show three ways a compact shelf can free up a small room. Start with a crowded corner, then reveal the change.">{{ request.form.get('angle', '') }}</textarea></label>
         <label>Product or collection<select name="product" required><option value="">Choose a product</option>{% for product in products %}<option value="{{ product }}" {% if request.form.get('product') == product %}selected{% endif %}>{{ product }}</option>{% endfor %}</select></label>
-        <button class="button primary" type="submit" {% if not products %}disabled{% endif %}>Save brief & open editor</button>
+        <div class="growth-inline">
+          <button class="button primary" type="submit" {% if not products %}disabled{% endif %}>Save brief &amp; open editor</button>
+          <button class="button" type="submit" formaction="{{ url_for('growth.suggest') }}" formnovalidate {% if not products %}disabled{% endif %}>Suggest angles</button>
+        </div>
         {% if not products %}<a href="{{ url_for('product_new') }}">Create your first product</a>{% endif %}
         <p class="hint">Select the sources you reviewed. The brief guides an AI writer; your product details remain the source for product claims.</p>
       </div>
     </form>
+    {% for err in suggest_source_errors %}<p class="notice" role="status">{{ err }}</p>{% endfor %}
+    {% if suggest_needs_manual %}<p class="hint">No usable search sources were found for an automatic suggestion. Write your angle directly above.</p>{% endif %}
+    {% if suggested_angles %}
+    <div class="growth-briefs" id="suggested-angles">
+      {% for item in suggested_angles %}
+      {% set issues = suggest_critiques.get(loop.index0, []) %}
+      <article class="growth-source">
+        <span class="growth-chip">Suggested angle {{ loop.index }}</span>
+        <p>{{ item.text }}</p>
+        <p class="hint">{{ item.hypothesis }}</p>
+        {% for note in issues %}<p class="notice">{{ note }}</p>{% endfor %}
+        <div class="growth-inline">
+          <form method="post" action="{{ url_for('growth.brief') }}">
+            {{ csrf() }}
+            <input type="hidden" name="product" value="{{ suggest_product }}">
+            <input type="hidden" name="research_id" value="{{ suggest_research_id }}">
+            <input type="hidden" name="brief_run_id" value="{{ suggest_run_id }}-{{ loop.index0 }}">
+            <input type="hidden" name="angle" value="{{ item.text }}">
+            {% for idx in item.orig_source_indexes %}<input type="hidden" name="source_index" value="{{ idx }}">{% endfor %}
+            <button class="button small primary" type="submit">Use &amp; save brief</button>
+          </form>
+          <button class="button small" type="button" hidden data-fill-angle="{{ item.text }}">Edit in angle box</button>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% endif %}
   </section>
 
   <section class="section growth-section" id="briefs">

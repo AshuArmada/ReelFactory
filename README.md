@@ -1347,7 +1347,7 @@ reel-factory/
 │   ├── providers/           # llm/, tts/, vision/, video/, stock/, research/, social/
 │   ├── scripting/           # service, shared brief, writers, eval scorers
 │   ├── pipeline/            # typed options, build_one, two-pass render and subtitles
-│   ├── workflows/           # LangGraph Script Graph A and SQLite checkpointer runner
+│   ├── workflows/           # LangGraph Script Graph A & SQLite checkpointer, Growth Graph B
 │   ├── jobs/                # render_jobs queue, calendar scheduling, preflight, product_sets
 │   ├── growth/              # research briefs, Postiz drafts/sync and performance insights
 │   └── web/

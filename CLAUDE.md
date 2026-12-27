@@ -558,6 +558,13 @@ and unit claims. Live runs require `REELFACTORY_LIVE_EVALS=1` and
 `pytest -m evals`. `REELFACTORY_EVAL_WRITER` selects `ai`, `local` or
 `inception`.
 
+**Growth brief suggestions (`workflows/growth_graph.py`, `POST /growth/suggest`):**
+suggests angles from research results (`search -> merge -> draft -> critique ->
+revise_angles` at most once), sanitizing untrusted excerpts inside
+`<UNTRUSTED_SOURCES>` with zero model tools, running deterministic
+claim/index/injection critique first, saving briefs idempotently per `run_id`,
+and never calling `growth.submit`/`sync`/`cancel`.
+
 ### API settings (`web/api_settings.py`)
 
 `/settings/apis` edits provider keys and model names in one place. Keys, and

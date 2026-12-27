@@ -8,8 +8,12 @@ import re
 from flask import Blueprint, current_app, redirect, render_template, request, Response, url_for
 
 from .. import growth
+from ..domain.models import Brand, Product
+from ..providers.llm import gemini, inception as hosted_script, local as local_llm
+from ..providers.llm.base import LLMRequest
 from ..providers.research import research
 from ..providers.social.social import PLATFORMS, Postiz, setting
+from ..workflows import growth_graph
 
 bp = Blueprint("growth", __name__, url_prefix="/growth")
 
@@ -51,7 +55,7 @@ def research_instructions(slug, form):
                        for s in brief.get("sources", [])))
 
 
-def render_page(error=None, status=200):
+def render_page(error=None, status=200, *, suggestions=None):
     db = store()
     searches = db.list("research")
     search_id = request.args.get("research_id") or request.form.get("research_id")
@@ -88,12 +92,22 @@ def render_page(error=None, status=200):
                     selected_caption = caption_path.read_text(encoding="utf-8")[:63206]
                     break
     default_time = (datetime.now(timezone(timedelta(hours=5, minutes=30))) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+    suggest_ctx = suggestions or {}
     response = current_app.make_response((render_template("growth.html", error=error,
         searches=searches[:20], research=selected, briefs=db.list("brief"), products=products(),
         posts=posts, accounts=account_snapshot.get("items", []), accounts_at=account_snapshot.get("created_at"),
         postiz_configured=bool(setting(config_root(), "POSTIZ_API_KEY")),
         videos=videos, selected_video=selected_video, selected_caption=selected_caption,
         values=values,
+        suggested_angles=suggest_ctx.get("angles", []),
+        suggest_critiques=suggest_ctx.get("critiques", {}),
+        suggest_sources=suggest_ctx.get("sources", []),
+        suggest_source_errors=suggest_ctx.get("source_errors", []),
+        suggest_needs_manual=bool(suggest_ctx.get("needs_manual")),
+        suggest_run_id=suggest_ctx.get("run_id", ""),
+        suggest_research_id=suggest_ctx.get("research_id", ""),
+        suggest_product=suggest_ctx.get("product", ""),
+        suggest_source_indexes=suggest_ctx.get("source_indexes", []),
         default_time=default_time, platforms=PLATFORMS, insights=growth.insights(posts),
         creative_label=growth.creative_label), status))
     response.headers["Cache-Control"] = "no-store"
@@ -118,6 +132,78 @@ def search():
     return redirect(url_for("growth.page", research_id=row["id"], _anchor="research"))
 
 
+def _suggest_caller(writer: str, brand: Brand, root: Path):
+    if writer == "ai":
+        client = gemini.GeminiClient(model=brand.gemini_script_model or "gemini-2.5-flash", root=root)
+        return lambda prompt: client.complete(LLMRequest(prompt, temperature=0.7)).text
+    if writer == "local":
+        client = local_llm.LocalLLMClient(model=brand.local_script_model or local_llm.DEFAULT_MODEL,
+                                          base_url=brand.local_base_url or None, root=root)
+        return lambda prompt: client.complete(LLMRequest(prompt, temperature=0.7)).text
+    if writer == "inception":
+        client = hosted_script.InceptionClient(root=root)
+        return lambda prompt: client.complete(LLMRequest(prompt, temperature=0.7)).text
+    return None
+
+
+@bp.post("/suggest")
+def suggest():
+    db = store()
+    product_slug = request.form.get("product", "")
+    if product_slug not in products():
+        raise ValueError("Choose an existing product before requesting angle suggestions.")
+    root = config_root()
+    prod = Product.load(Path(current_app.config["GROWTH_PRODUCTS"]) / product_slug)
+    brand_file = root / "brand.yaml"
+    brand = Brand.load(brand_file) if brand_file.exists() else Brand()
+    research_id = request.form.get("research_id", "")
+    selected_indexes: list[int] = []
+    sources = []
+    if research_id:
+        result = db.get(research_id, "research")
+        picked = request.form.getlist("source_index")
+        if picked:
+            for value in dict.fromkeys(picked):
+                if not value.isdigit() or int(value) >= len(result["results"]):
+                    raise ValueError("Selected source is no longer available.")
+                idx = int(value)
+                selected_indexes.append(idx)
+                sources.append(result["results"][idx])
+        else:
+            sources = list(result.get("results", []))
+            selected_indexes = list(range(len(sources)))
+    writer = request.form.get("writer", "")
+    call_model = _suggest_caller(writer, brand, root) if writer in {"ai", "local", "inception"} else None
+    past_results = growth.insights(db.list("post"))
+    state = growth_graph.suggest_angles(
+        root, prod, brand,
+        query=request.form.get("query", ""),
+        days=int(request.form.get("days", "7") or "7") if str(request.form.get("days", "7")).isdigit() else 7,
+        sources=sources or None,
+        past_results=past_results,
+        call_model=call_model,
+        include_web=bool(setting(root, "TAVILY_API_KEY")),
+    )
+    critique_map = {row["index"]: row["issues"] for row in state.get("critiques", []) if "index" in row}
+    # Map suggested source indexes back onto original research result indexes when saved research was used.
+    mapped_angles = []
+    for angle in state.get("angles", []):
+        raw_idxs = angle.get("source_indexes") or []
+        orig_idxs = [selected_indexes[i] for i in raw_idxs if 0 <= i < len(selected_indexes)] if selected_indexes else raw_idxs
+        mapped_angles.append({**angle, "orig_source_indexes": orig_idxs})
+    return render_page(suggestions={
+        "angles": mapped_angles,
+        "critiques": critique_map,
+        "sources": state.get("sources", []),
+        "source_errors": state.get("source_errors", []),
+        "needs_manual": state.get("needs_manual", False),
+        "run_id": state.get("run_id", ""),
+        "research_id": research_id,
+        "product": product_slug,
+        "source_indexes": selected_indexes,
+    })
+
+
 @bp.post("/briefs")
 def brief():
     db = store()
@@ -134,7 +220,10 @@ def brief():
             if not value.isdigit() or int(value) >= len(result["results"]):
                 raise ValueError("Selected source is no longer available.")
             sources.append(result["results"][int(value)])
-    row = db.add("brief", {"product": product, "angle": angle, "sources": sources, "research_id": research_id})
+    run_id = request.form.get("brief_run_id", "").strip()
+    row = growth_graph.save_brief_idempotent(
+        db, run_id=run_id, product=product, angle=angle, sources=sources, research_id=research_id,
+    )
     return redirect(url_for("build_form", slug=product, brief=row["id"]))
 
 
