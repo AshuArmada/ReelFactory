@@ -61,6 +61,14 @@ def member_product(member: dict, collection: Product) -> Product:
     return Product(slug=member["slug"], dir=collection.dir, photos=[], **member["facts"])
 
 
+def scene_member(product: Product, vo: str) -> Product | None:
+    """The collection product a spoken line is about, when it names exactly one."""
+    spoken = vo.casefold()
+    named = [source for source in (member_product(member, product) for member in product.collection_members)
+             if any(name and name.casefold() in spoken for name in (source.name("en"), source.name("hi")))]
+    return named[0] if len(named) == 1 else None
+
+
 def prompt_block(product: Product) -> str:
     if not product.collection_members:
         return ""

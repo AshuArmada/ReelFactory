@@ -237,6 +237,10 @@ paired with the correct product images.
    current photo analysis as context. A failed rewrite keeps your working draft
    and instructions. The built-in writer uses fixed patterns and cannot follow
    free-form instructions; choose an AI writer for this action.
+   To change just one scene, click **Rewrite line** beside it, with an optional
+   note such as "shorter". It uses the writer selected under **Rewrite writer**,
+   sees the other scenes for context and leaves them, their pictures and your
+   unsaved edits alone. The built-in writer offers another fixed wording instead.
 5. Open **Save a version** to name and save the draft. Load it later from
    **Saved scripts for this product**. Saving retains words, image choices,
    writer and instructions. Deleting a saved version keeps your current draft
@@ -1503,6 +1507,13 @@ For rewrites, the inline **Rewrite writer** selection takes precedence.
 photo filenames and requested changes, while treating the old script as
 editable copy rather than verified facts. It clears pinned script overrides
 for the rewrite. Provider failures preserve the posted draft in the editor.
+
+**Rewrite line** posts to `/products/<slug>/script/rewrite-line`, which calls
+`scripting.service.rewrite_scene()`. The other scenes are sent as locked
+context, and only the new line is returned, with an advisory claim check of the
+whole script. An empty line, a caption over nine words, Hindi without
+Devanagari or an `avoid` phrase gets one corrective retry, then an error that
+leaves the line as it was. Nothing is saved until you save, queue or build.
 
 Named versions are explicitly saved to `saved_scripts.yaml`. Building an
 edited/selected version passes its exact segments into `build_one()` instead

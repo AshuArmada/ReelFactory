@@ -369,6 +369,8 @@ def test_mobile_viewport_and_reduced_motion(pw_browser, live_server):
         page.locator('[data-open-script-tool="rewrite-script-panel"]').click()
         _click_and_wait_settled(page, page.locator('#rewrite-btn'))
         assert page.evaluate("document.documentElement.scrollWidth > window.innerWidth") is False
+        actions = page.locator("#script-step-body .scene-actions").first.locator("button:visible")
+        assert min(box["x"] for box in (actions.nth(i).bounding_box() for i in range(actions.count()))) >= 0
     finally:
         context.close()
 
@@ -387,6 +389,108 @@ def test_js_disabled_fallback_build_save_and_queue(pw_browser, live_server):
             page.locator("#queue-btn").click()
         assert "Added to the background render queue" in page.content()
         assert "No-JS preserved draft" in page.locator('textarea[name^="seg_vo_"]').first.input_value()
+    finally:
+        context.close()
+
+
+def _script_fields(page):
+    return page.evaluate("""() => Array.from(document.querySelectorAll('#script-step-body .segment-row')).map(row =>
+        ['role', 'vo', 'overlay', 'photo'].map(part => row.querySelector(`[name*="seg_${part}_"]`).value))""")
+
+
+def test_rewrite_line_updates_only_its_row_in_place(browser_page, live_server):
+    base_url, _ = live_server
+    page = browser_page
+    dialogs = _track_dialogs(page)
+    page.goto(f"{base_url}/products/test-rack/build")
+    page.evaluate("window.__calibToken = 'alive'")
+    loads = _track_navigations(page)
+    _generate_initial_draft(page)
+
+    rows = page.locator("#script-step-body .segment-rows").first.locator(".segment-row")
+    rows.nth(0).locator("textarea").fill("Unsaved edit in another scene")
+    rows.nth(3).locator(".seg-photo-select").select_option("1.jpg")
+    before = _script_fields(page)
+    button = rows.nth(2).locator("[data-rewrite-line]")
+    button.scroll_into_view_if_needed()
+    top, scroll = button.bounding_box()["y"], page.evaluate("scrollY")
+
+    with page.expect_response("**/fact-check"):
+        with page.expect_response("**/script/rewrite-line") as sent:
+            button.click()
+        assert sent.value.status == 200
+    after = _script_fields(page)
+    assert after[2][1] == sent.value.json()["voice"] != before[2][1]
+    assert after[2][2] == sent.value.json()["on_screen"]
+    assert after[2][0] == before[2][0] and after[2][3] == before[2][3]
+    assert after[:2] + after[3:] == before[:2] + before[3:]
+    assert loads[0] == 0 and dialogs == []
+    assert page.evaluate("window.__calibToken") == "alive"
+    assert page.evaluate("scrollY") == scroll and abs(button.bounding_box()["y"] - top) < 2
+    assert page.evaluate("window.ReelGuard.isDirty(document.getElementById('build-form'))")
+
+    page.locator('a[href="/"]:visible').first.click()
+    assert dialogs == ["beforeunload"]
+
+
+def test_rewrite_line_failure_and_mid_flight_edit_keep_the_line(browser_page, live_server):
+    base_url, _ = live_server
+    page = browser_page
+    page.goto(f"{base_url}/products/test-rack/build")
+    _generate_initial_draft(page)
+    row = page.locator("#script-step-body .segment-row").nth(2)
+    before = _script_fields(page)
+
+    page.route("**/script/rewrite-line", lambda route: route.fulfill(
+        status=400, json={"ok": False, "error": "The writer is unavailable."}))
+    row.locator("[data-rewrite-line]").click()
+    error = row.locator('.line-status[data-state="error"]')
+    error.wait_for()
+    assert error.inner_text() == "The writer is unavailable."
+    assert _script_fields(page) == before
+    assert row.locator("[data-rewrite-line]").is_enabled()
+
+    page.unroute("**/script/rewrite-line")
+    # Enter in a caption field must not press a row's Rewrite line button.
+    calls = []
+    page.on("request", lambda request: calls.append(request.url) if "rewrite-line" in request.url else None)
+    row.locator('input[name*="seg_overlay_"]').press("Enter")
+    page.wait_for_timeout(200)
+    assert calls == []
+
+    held = []
+    page.route("**/script/rewrite-line", lambda route: held.append(route))
+    row.locator("[data-rewrite-line]").click()
+    page.wait_for_function("document.querySelector('[data-rewrite-line][aria-busy]')")
+    row.locator("textarea").fill("Typed while waiting")
+    while not held:
+        page.wait_for_timeout(20)
+    held[0].fulfill(json={"ok": True, "index": 2, "role": "usp", "voice": "Late", "on_screen": "Late", "fact_check": {}})
+    row.get_by_text("your words were kept").wait_for()
+    assert row.locator("textarea").input_value() == "Typed while waiting"
+
+
+def test_rewrite_line_works_without_javascript(pw_browser, live_server):
+    base_url, _ = live_server
+    context = pw_browser.new_context(java_script_enabled=False, viewport={"width": 1440, "height": 900})
+    page = context.new_page()
+    page.set_default_timeout(7000)
+    try:
+        page.goto(f"{base_url}/products/test-rack/build")
+        with page.expect_navigation(wait_until="load"):
+            page.locator("#preview-btn").click()
+        rows = page.locator("#script-panel-hi .segment-row")
+        rows.nth(0).locator("textarea").fill("मेरी बिना सेव की हुई पंक्ति")
+        words = [rows.nth(i).locator("textarea").input_value() for i in range(rows.count())]
+        with page.expect_navigation(wait_until="load"):
+            rows.nth(2).locator("[data-rewrite-line]").click()
+        after = [rows.nth(i).locator("textarea").input_value() for i in range(rows.count())]
+        assert after[2] != words[2]
+        assert after[:2] + after[3:] == words[:2] + words[3:]
+        # The fragment lands the reader back on the row they pressed.
+        box = rows.nth(2).bounding_box()
+        header = page.locator("header").first.bounding_box()
+        assert header["y"] + header["height"] <= box["y"] < 900
     finally:
         context.close()
 

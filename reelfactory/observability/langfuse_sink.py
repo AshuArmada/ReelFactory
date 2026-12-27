@@ -13,6 +13,8 @@ from .redaction import configured_secrets, redact
 
 _NAMES = {
     "script.write", "draft", "format_retry", "instruction_retry", "hindi_edit", "hindi_repair",
+    "script.rewrite_line", "line_rewrite", "line_repair",
+    "Assemble line rewrite brief", "Rewrite and validate one line",
     "Assemble product and photo brief", "Generate and validate AI script", "Edit Hindi script",
     "validate", "fact_check", "photos.analyze", "describe_batch", "combine", "reel.render",
     "Render version", "narration", "scene", "compose", "clip.create",

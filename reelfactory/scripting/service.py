@@ -10,10 +10,14 @@ import zlib
 
 from ..observability import telemetry
 from ..providers.llm import inception as hosted_script
+from ..providers.llm.base import LLMResult
 from ..observability import evals
-from . import ai_script, inception_script, local_script, template_writer as copywriter
+from . import ai_script, brief, inception_script, local_script, template_writer as copywriter
+from ..domain import fact_check
 from ..domain.models import Brand, Product
+from ..domain.script_rules import Segment
 
+LANGS = copywriter.LANGS
 SCRIPT_CHOICES = ["template", "ai", "local", "inception"]
 _session = ContextVar("reelfactory_script_session", default=None)
 
@@ -124,3 +128,77 @@ def build_segment_variants(prod: Product, brand: Brand, lang: str, args=None, n:
             seen.add(key)
             unique.append(segs)
     return unique
+
+
+@dataclasses.dataclass(frozen=True)
+class SceneRewrite:
+    """One replacement scene, the completion behind it (``None`` for the
+    offline writer) and the advisory claim check of the resulting script."""
+    segment: Segment
+    result: LLMResult | None
+    fact_check: dict
+    trace_id: str | None = None
+
+
+@telemetry.traced("Rewrite line")
+def rewrite_scene(prod: Product, brand: Brand, lang: str, segments: list[Segment], scene_index: int,
+                  args=None, *, steer: str = "", root: Path | None = None) -> SceneRewrite:
+    """Write a new version of ``segments[scene_index]`` and touch nothing else.
+
+    ``segments`` is never modified, so a provider failure leaves the caller's
+    script exactly as it was. Surrounding scenes go to the writer as locked
+    context; the claim check covers the script as it would read afterwards.
+    """
+    if lang not in LANGS:
+        raise ValueError("Choose a valid language: hi or en.")
+    if type(scene_index) is not int or not 0 <= scene_index < len(segments):
+        raise ValueError(f"Choose a scene between 1 and {len(segments)} to rewrite." if segments
+                         else "Write a script before rewriting a line.")
+    source = getattr(args, "script", "template")
+    if source not in SCRIPT_CHOICES:
+        raise ValueError("Choose an available script writer: template, Gemini, Local model, Inception.")
+    root = root if root is not None else getattr(args, "root", None)
+    steer = (steer or getattr(args, "steer", "") or "").strip()
+    if intent := getattr(args, "intent", None):
+        prod = dataclasses.replace(prod, intent=intent)
+    with telemetry.workspace(root), telemetry.private_content(
+        brand.address, brand.city, brand.phone, brand.whatsapp, prod.cta_detail, prod.cta_detail_hi,
+    ), telemetry.trace("script.rewrite_line", product_slug=prod.slug, language=lang, writer=source,
+                       intent=prod.resolve_intent(brand), scene_index=scene_index + 1,
+                       script_session_id=_session.get()) as span:
+        segment, result = _rewrite_scene(prod, brand, lang, segments, scene_index, args, source, steer, root)
+        with telemetry.span("fact_check"):
+            facts = fact_check.check_script(
+                prod, brand, [*segments[:scene_index], segment, *segments[scene_index + 1:]], lang)
+        telemetry.score("ungrounded_claims", facts["summary"]["ungrounded"])
+        return SceneRewrite(segment, result, facts, span.trace_id)
+
+
+def _rewrite_scene(prod, brand, lang, segments, index, args, source, steer, root):
+    if source == "ai":
+        return ai_script.rewrite_scene(
+            prod, brand, lang, segments, index,
+            model=brand.gemini_script_model or ai_script.DEFAULT_MODEL,
+            api_key=getattr(args, "gemini_key", None), backup_key=getattr(args, "gemini_backup_key", None),
+            steer=steer, root=root,
+        )
+    if source == "local":
+        return local_script.rewrite_scene(
+            prod, brand, lang, segments, index,
+            model=getattr(args, "local_model", None) or brand.local_script_model or local_script.DEFAULT_MODEL,
+            base_url=getattr(args, "local_url", None) or brand.local_base_url or None,
+            api_key=getattr(args, "local_key", None), steer=steer, root=root,
+        )
+    if source in hosted_script.PROVIDERS:
+        return inception_script.rewrite_scene(prod, brand, lang, segments, index, steer=steer, root=root)
+    if steer:
+        raise ValueError("The built-in writer cannot follow a note. Choose Gemini, Inception or Local model, "
+                         "or clear the note. Your line is unchanged.")
+    options = copywriter.alternates(prod, brand, lang, segments, index)
+    # Start after the current wording, so pressing the button again moves on.
+    start = next((i + 1 for i, option in enumerate(options) if option.vo == segments[index].vo), 0)
+    for option in options[start:] + options[:start]:
+        if not brief.scene_problems(option, prod, lang, segments, index):
+            return option, None
+    raise ValueError("The built-in writer has no other wording for this line. Choose Gemini, Inception or "
+                     "Local model, or edit it yourself. Your line is unchanged.")

@@ -384,12 +384,18 @@
   if (!form) return;
   var sampleUrl = form.getAttribute('data-tts-sample-url');
   var checkUrl = form.getAttribute('data-fact-check-url');
+  var rewriteUrl = form.getAttribute('data-rewrite-line-url');
   function token() { var field = form.querySelector('input[name="_csrf_token"]'); return field ? field.value : ''; }
   function value(name) { var field = form.querySelector('[name="' + name + '"]'); return field ? field.value : ''; }
   function langOf(field) { var match = field && /seg_vo_([a-z]+)$/.exec(field.name); return match ? match[1] : ''; }
 
   var current = null;
   function reveal(scope) {
+    if (rewriteUrl) {
+      // In-place from here on: no longer a submit button, so Enter in a
+      // caption field cannot press it and no navigation can start from it.
+      (scope || form).querySelectorAll('[data-rewrite-line]').forEach(function (button) { button.type = 'button'; });
+    }
     if (!sampleUrl) return;
     (scope || form).querySelectorAll('[data-listen-scene]').forEach(function (button) { button.hidden = false; });
   }
@@ -441,6 +447,71 @@
       player.textContent = error.message;
     }).finally(function () { button.disabled = false; });
   });
+
+  /* Rewrite one line. Only that row's words are ever written to. */
+  function part(row, name) { return row.querySelector('[name*="seg_' + name + '_"]'); }
+  function lineStatus(row, text, failed) {
+    var box = row.querySelector('.line-status');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'line-status';
+      box.setAttribute('role', 'status');
+      row.appendChild(box);
+    }
+    if (failed) box.setAttribute('data-state', 'error'); else box.removeAttribute('data-state');
+    box.textContent = text;
+  }
+  form.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-rewrite-line]');
+    if (!button || !rewriteUrl) return;
+    event.preventDefault();
+    var row = button.closest('.segment-row');
+    var voice = part(row, 'vo'), caption = part(row, 'overlay');
+    var note = row.querySelector('[name^="rewrite_note_"]');
+    var rows = Array.from(row.parentElement.querySelectorAll('.segment-row'));
+    var before = { vo: voice.value, overlay: caption.value };
+    var writer = form.querySelector('#rewrite-writer') || form.querySelector('input[name="script"]:checked');
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    lineStatus(row, 'Rewriting this line…');
+    fetch(rewriteUrl, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token() },
+      body: JSON.stringify({
+        lang: langOf(voice), scene_index: rows.indexOf(row), writer: writer ? writer.value : 'template',
+        steer: note ? note.value.trim() : '',
+        segments: rows.map(function (item) {
+          var data = {};
+          ['role', 'vo', 'overlay', 'photo'].forEach(function (name) { var field = part(item, name); data[name] = field ? field.value : ''; });
+          return data;
+        })
+      })
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok || !data.ok) throw new Error(data.error || 'The line could not be rewritten. Your words are unchanged.');
+        return data;
+      });
+    }).then(function (data) {
+      if (!row.isConnected) return;
+      if (voice.value !== before.vo || caption.value !== before.overlay) {
+        lineStatus(row, 'You edited this line while it was being rewritten, so your words were kept.');
+        return;
+      }
+      voice.value = data.voice;
+      caption.value = data.on_screen;
+      if (window.ReelGuard) window.ReelGuard.markDirty(form);
+      lineStatus(row, 'Line rewritten. The other scenes are unchanged.');
+      // The normal edit path: refreshes the preview rail and the claim notes.
+      voice.dispatchEvent(new Event('input', { bubbles: true }));
+      caption.dispatchEvent(new Event('input', { bubbles: true }));
+    }).catch(function (error) {
+      if (row.isConnected) lineStatus(row, error instanceof TypeError ? 'Could not reach Reel Factory. Your words are unchanged.' : error.message, true);
+    }).finally(function () {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    });
+  });
+
   reveal();
   new MutationObserver(function (changes) {
     changes.forEach(function (change) {

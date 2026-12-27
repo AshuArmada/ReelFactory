@@ -497,6 +497,35 @@ def _form_rows(form, lang: str, prefix: str = "", *, preserve_edits: bool = Fals
     return segments, picked
 
 
+# A note for one line, not a brief for the whole script.
+LINE_NOTE_MAX_CHARS = 500
+LINE_REWRITE_MAX_SCENES = 100
+
+
+def _json_segments(rows) -> list:
+    """Script rows sent by build-rail.js, blank ones included so that indexes
+    match the page."""
+    if not isinstance(rows, list) or not 1 <= len(rows) <= LINE_REWRITE_MAX_SCENES:
+        raise ValueError("Send the script scenes with this request.")
+    segments = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Send the script scenes with this request.")
+        role, vo, overlay = (row.get(key, "") for key in ("role", "vo", "overlay"))
+        if not all(isinstance(value, str) and len(value) <= 5000 for value in (role, vo, overlay)):
+            raise ValueError("Every scene needs its spoken line and caption as text.")
+        segments.append(Segment(role if role in SEGMENT_ROLES else "custom", vo, overlay))
+    return segments
+
+
+def _rewrite_line_target(value: str):
+    """``(prefix, lang, index)`` from a row button's ``hi:2`` or ``ver1_hi:2``."""
+    match = re.fullmatch(rf"(ver\d{{1,2}}_)?({'|'.join(LANGS)}):(\d{{1,3}})", value or "")
+    if not match:
+        raise ValueError("Choose a line to rewrite.")
+    return match.group(1) or "", match.group(2), int(match.group(3))
+
+
 def _stock_rows(form) -> list:
     """The stock results a page is posting back, as `stock.Photo` objects.
 

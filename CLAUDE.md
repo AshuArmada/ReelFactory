@@ -330,6 +330,15 @@ logic. Routes worth knowing:
 - `POST /products/<slug>/build` — if the request includes edited/picked
   segment fields, `build_one(..., segments=edited)` renders those verbatim;
   otherwise a fresh script is written as part of the build
+- `POST /products/<slug>/script/rewrite-line` — rewrite one scene
+  (`scripting.service.rewrite_scene`), with an optional per-line note. The
+  writer sees every other scene as locked context and its answer is checked
+  (caption ≤ 9 words, Devanagari, `avoid`, a `must_say` phrase only that line
+  speaks) with one correction retry. JSON in, only the new line plus
+  `fact_check` out; a plain form post (`rewrite_scene=<lang>:<index>`)
+  re-renders the editor with that row replaced. Never writes to disk. The
+  template writer rotates offline phrasings (`template_writer.alternates`)
+  and refuses notes
 
 Two form conventions worth knowing, both there so the page works with
 JavaScript off:
