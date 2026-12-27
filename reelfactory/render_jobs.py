@@ -323,6 +323,7 @@ class RenderQueue:
                 segments = [Segment(**segment) for segment in run["segments"]]
                 if trace_id := fact_check.clean_trace_id(run.get("trace_id")):
                     segments = ScriptDraft(segments, trace_id)
+                args.run_id = run.get("run_id")
                 written = pipeline_build.build_one(Product(**data), Brand(**brand_data), run["lang"], recipe["aspects"],
                     self.out_root, args, segments=segments,
                     photo_names=run["photos"], variant_tag=run.get("variant_tag", ""),

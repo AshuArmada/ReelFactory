@@ -40,13 +40,16 @@ def _warn(args, message: str) -> None:
 
 
 def _write_claims(video: Path, prod: Product, brand: Brand, lang: str, segments, variant_tag: str,
-                  creative: dict | None = None) -> None:
+                  creative: dict | None = None, run_id=None) -> None:
     """Write `<video>.claims.json` sidecar with grounded-claim checks and creative tags."""
     run = {"lang": lang, "variant_tag": variant_tag, "creative": creative or {},
            "segments": [{"role": s.role, "vo": s.vo, "overlay": s.overlay} for s in segments]}
     try:
+        manifest = fact_check.claims_manifest(prod, brand, [run], trace_id=telemetry.current_trace_id())
+        if run_id:
+            manifest["run_id"] = run_id
         atomic_text(video.with_suffix(".claims.json"), json.dumps(
-            fact_check.claims_manifest(prod, brand, [run], trace_id=telemetry.current_trace_id()),
+            manifest,
             ensure_ascii=False, indent=2))
     except (OSError, TypeError, ValueError) as exc:
         print(f"   note: could not write the claims record ({exc})")
@@ -222,7 +225,7 @@ def _render_variant(prod: Product, brand: Brand, lang: str, aspects, outroot: Pa
                     "writer": writer if writer is not None else getattr(args, "script", "template"),
                     "whatsapp_safe": whatsapp,
                 }
-                _write_claims(dest, prod, brand, lang, segments, variant_tag, creative)
+                _write_claims(dest, prod, brand, lang, segments, variant_tag, creative, getattr(args, "run_id", None))
             if getattr(args, "preview_results", None) is not None:
                 args.preview_results.append({
                     "path": dest, "lang": lang, "aspect": aspect,

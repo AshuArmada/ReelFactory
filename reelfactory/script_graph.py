@@ -213,7 +213,7 @@ def write_script(product, brand, lang, usps, steer, call_model, error_cls=ValueE
     graph.add_conditional_edges("fact_check", after_check)
     graph.add_edge("repair_facts", END)
     with tracing_context(enabled=False):
-        result = graph.compile().invoke({
+        result = graph.compile(checkpointer=False).invoke({
             "lang": lang, "calls_used": 0, "format_repairs": 0, "copy_repairs": 0,
             "hindi_repairs": 0, "fact_repairs": 0, "deadline_at": monotonic() + DEADLINE_SECONDS,
         })

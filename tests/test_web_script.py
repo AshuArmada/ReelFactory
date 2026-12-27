@@ -23,6 +23,13 @@ CLEAR_SAVED = "/products/test-rack/script/saved/clear"
 CLEAR_DRAFT = "/products/test-rack/script/clear"
 
 
+@pytest.fixture(autouse=True)
+def synchronous_editor(monkeypatch):
+    """These assertions exercise the synchronous editor, including Graph A without SQLite."""
+    import sys
+    monkeypatch.setitem(sys.modules, "langgraph.checkpoint.sqlite", None)
+
+
 def write_script(client, lang="hi"):
     return client.post(WRITE, data={"lang": lang, "script": "template"}).get_data(as_text=True)
 

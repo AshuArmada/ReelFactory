@@ -59,7 +59,7 @@ def test_observability_and_core_do_not_import_interfaces():
     modules = (
         "ad_prompt", "ai_video", "evals", "fact_check", "gemini", "growth",
         "hosted_script", "langfuse_sink", "llm", "local_llm", "photo_analysis", "redaction",
-        "render_jobs", "settings", "telemetry", "script_graph", "langchain_adapter",
+        "render_jobs", "settings", "telemetry", "script_graph", "script_runs", "langchain_adapter",
     )
     checked = [*(PKG_ROOT / f"{name}.py" for name in modules),
                *(PKG_ROOT / "pipeline").glob("*.py")]

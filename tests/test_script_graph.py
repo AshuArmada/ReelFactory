@@ -149,3 +149,172 @@ from langsmith.utils import tracing_is_enabled
 assert os.environ['LANGCHAIN_TRACING_V2'] == os.environ['LANGSMITH_TRACING'] == 'false'
 assert not tracing_is_enabled()
 """], env=env, check=True)
+
+
+@pytest.fixture
+def reviews(graph, project):
+    pytest.importorskip("langgraph.checkpoint.sqlite")
+    from reelfactory.script_runs import ScriptRuns
+    return ScriptRuns(project)
+
+
+def test_reopen_checkpoint_and_resume_without_model(graph, tmp_path, monkeypatch):
+    sqlite = pytest.importorskip("langgraph.checkpoint.sqlite")
+    from langgraph.types import Command
+    from reelfactory import fact_check, script_runs
+    product, brand, rows = brief(tmp_path)
+    model = Mock(return_value=raw(rows))
+    config = {"configurable": {"thread_id": "script:demo:en:123"}}
+    path = str(tmp_path / "review.sqlite3")
+    with sqlite.SqliteSaver.from_conn_string(path) as saver:
+        workflow = script_runs.review_graph(saver, product, brand, lambda: write(product, brand, model))
+        result = workflow.invoke({"lang": "en", "product_fingerprint": script_runs.product_fingerprint(product, brand)}, config)
+        assert result["status"] == "needs_review"
+        assert workflow.get_state(config).next == ("human_review",)
+    calls = model.call_count
+    assert calls
+    product.price = "500"
+    check = Mock(wraps=fact_check.check_script)
+    monkeypatch.setattr(fact_check, "check_script", check)
+    rows[0]["vo"] = "Save 37% today"
+    with sqlite.SqliteSaver.from_conn_string(path) as saver:
+        workflow = script_runs.review_graph(saver, product, brand)
+        result = workflow.invoke(Command(resume=rows), config)
+        assert result["segments"] == rows and result["status"] == "approved"
+        assert "changed" in result["notice"] and result["fact_issues"]
+        check.assert_called_once()
+        assert model.call_count == calls
+        saver.delete_thread(config["configurable"]["thread_id"])
+        assert saver.get(config) is None
+
+
+def wait_review(client, response):
+    import time
+    assert response.status_code == 303
+    assert response.location.startswith("/script-runs/")
+    for _ in range(200):
+        page = client.get(response.location)
+        assert page.status_code == 200
+        if not page.headers.get("Refresh"):
+            assert b'needs_review' in page.data, page.data[-2500:]
+            return response.location.split("/")[-1], page
+        time.sleep(.05)
+    pytest.fail("Script did not finish")
+
+
+@pytest.mark.parametrize("variants", [False, True])
+def test_js_off_review_and_render_metadata(reviews, project, client, app, monkeypatch, variants):
+    from reelfactory import script_runs
+    from reelfactory.pipeline import build
+    url = "/products/test-rack/"
+    response = client.post(url + ("script/variants" if variants else "script"), data={"lang": "en"})
+    batch, page = wait_review(client, response)
+    assert b'name="ver0_seg_vo_en"' in page.data and b'Approve and continue' in page.data
+    assert b'<form method="post" action="/products/test-rack/script/pick">' in page.data
+    original = reviews.group(batch)
+    assert len(original) == (3 if variants else 1)
+    idx = "1" if variants else "0"
+    key = original[int(idx)]["id"]
+    brand = project / "brand.yaml"
+    brand.write_text(brand.read_text("utf8") + "\ncity: New City\n", encoding="utf8")
+    picked = client.post(url + "script/pick", data={
+        "review_batch": batch, "lang": "en", "pick_en": idx,
+        f"ver{idx}_seg_vo_en": "Edited words 37%", f"ver{idx}_seg_photo_en": "2.jpg"})
+    assert picked.status_code == 200
+    assert b"Edited words" in picked.data and b"changed while" in picked.data
+    assert f'name="run_id_en" value="{key}"'.encode() in picked.data
+    for row in reviews.group(batch):
+        assert row["status"] == ("approved" if row["id"] == key else "discarded")
+    assert b"Edited words" in client.get(response.location).data
+    render = Mock(return_value=[])
+    monkeypatch.setattr(build, "build_one", render)
+    queue = Mock()
+    app.extensions["render_queue"] = queue
+    for stage in ("active", "missing", "expired"):
+        if stage == "missing":
+            from langgraph.checkpoint.sqlite import SqliteSaver
+            with reviews.connection() as db:
+                SqliteSaver(db).delete_thread(original[int(idx)]["thread"])
+        if stage == "expired":
+            with reviews.connection() as db:
+                db.execute("UPDATE script_runs SET created = created - ?", (script_runs.RETENTION + 1,))
+            reviews.cleanup_expired()
+            assert client.get(response.location).status_code == 404
+            assert_empty(reviews)
+        data = {"run_id": key, "lang": "en", "seg_vo_en": "Final posted words", "seg_photo_en": "1.jpg"}
+        assert client.post(url + "build", data=data).status_code == 200
+        assert render.call_args.kwargs["segments"][0].vo == "Final posted words"
+        assert render.call_args.args[5].run_id == (key if stage == "active" else None)
+        assert client.post(url + "queue", data=data).status_code == 200
+        run = queue.enqueue.call_args.args[-1][0]
+        assert run["segments"][0]["vo"] == "Final posted words"
+        assert run.get("run_id") == (key if stage == "active" else None)
+
+
+def assert_empty(reviews):
+    with reviews.connection() as db:
+        for table in ("checkpoints", "writes", "script_runs"):
+            assert not db.execute(f"SELECT 1 FROM {table}").fetchone()
+
+
+def test_delete_product_clears_review_even_when_disabled(reviews, client, monkeypatch):
+    batch, _ = wait_review(client, client.post("/products/test-rack/script", data={"lang": "en"}))
+    assert reviews.group(batch)
+    monkeypatch.delenv("REELFACTORY_SCRIPT_GRAPH")
+    assert client.post("/products/test-rack/delete", data={"confirm_slug": "test-rack"}).status_code in (302, 303)
+    assert_empty(reviews)
+
+
+def test_serial_worker_and_failed_rewrite_preserves_draft(reviews, client, monkeypatch):
+    import threading
+    from reelfactory.scripting import service
+    from reelfactory.script import Segment
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    def write_one(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            entered.set()
+            assert release.wait(10)
+            raise RuntimeError("https://private.invalid/provider")
+        return [Segment("hook", "New script", "New")]
+
+    monkeypatch.setattr(service, "build_segments", write_one)
+    data = {"lang": "en", "seg_vo_en": "My draft", "seg_photo_en": "1.jpg"}
+    first = client.post("/products/test-rack/script", data=data)
+    try:
+        assert entered.wait(5)
+        page = client.get(first.location)
+        assert page.headers["Refresh"] == "2" and b'data-status="running"' in page.data
+        assert b"<textarea" not in page.data
+        second = client.post("/products/test-rack/script", data=data)
+        assert len(calls) == 1
+    finally:
+        release.set()
+    wait_review(client, second)
+    failed = client.get(first.location)
+    assert b'data-status="failed"' in failed.data and b"My draft" in failed.data
+    assert b"Return to my previous draft" in failed.data
+    assert b"private.invalid" not in reviews.path.read_bytes()
+    assert second.location.encode() in client.get("/products/test-rack/build").data
+
+
+def test_photo_fingerprint_and_unsafe_slug(reviews, project):
+    from reelfactory.config import Brand, Product, write_yaml
+    from reelfactory.script_runs import product_fingerprint
+    product = Product.load(project / "products" / "test-rack")
+    brand = Brand()
+    before = product_fingerprint(product, brand)
+    write_yaml(product.dir / "photo_analysis.yaml", {"group_summary": "Blue rack"})
+    assert product_fingerprint(product, brand) != before
+    product.slug = "../test-rack"
+    with pytest.raises(ValueError, match="Invalid product"):
+        reviews.start(product, brand, "template", {}, [])
+
+
+def test_web_without_flag_uses_synchronous_writer(reviews, client, monkeypatch):
+    monkeypatch.delenv("REELFACTORY_SCRIPT_GRAPH")
+    response = client.post("/products/test-rack/script", data={"lang": "en"})
+    assert response.status_code == 200 and b'name="seg_vo_en"' in response.data
+    assert not reviews.path.exists()

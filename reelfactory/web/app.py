@@ -19,7 +19,8 @@ import os
 import subprocess
 import hashlib
 import time
-from functools import wraps
+import zlib
+from functools import partial, wraps
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
@@ -33,7 +34,7 @@ from ..pipeline.build import PRESETS, TTS_CHOICES, shot_photos
 from ..pipeline.options import RenderOptions, WriterOptions
 from ..scripting import service as scripting_service
 from ..scripting.service import SCRIPT_CHOICES
-from .. import preflight
+from .. import preflight, script_runs
 from .. import photo_analysis
 from .. import script as copywriter
 from .. import stock
@@ -193,6 +194,8 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         except (OSError, ValueError):
             app.secret_key = secrets.token_hex(32)
     app.config["PRODUCTS_ROOT"] = products_root
+    reviews = script_runs.ScriptRuns(brand_path.parent)
+    reviews.cleanup_expired()
     configure_diagnostics(app, brand_path.parent)
     from .security import configure as configure_security
     configure_security(app)
@@ -274,6 +277,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             pass  # The caller presents configuration errors in the normal panel.
         return dict(
             slug=slug, langs=LANGS, aspects=list(ASPECTS),
+            recent_review=reviews.latest(slug) if form is None and script_runs.enabled() else None,
             script_choices=SCRIPT_CHOICES, tts_choices=TTS_CHOICES,
             presets=PRESETS, outputs=_list_outputs(out_root / slug),
             output_types={name: ("recipe" if name.endswith(".recipe.json") else
@@ -715,6 +719,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                 notice=f"Nothing was deleted — type '{slug}' exactly to confirm.",
             ))
         try:
+            reviews.delete_product(slug)
             _remove_product_tree(target)
         except OSError as exc:
             record_failure(exc)
@@ -1026,6 +1031,12 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             return render_template("build.html", **_build_page_ctx(slug), **_preview_ctx(previews))
         return render_template("build.html", **_build_page_ctx(slug))
 
+    def run_metadata(slug, lang, prefix=""):
+        key = request.form.get(f"{prefix}run_id_{lang}") or request.form.get("run_id")
+        if key and script_runs.enabled() and reviews.valid_id(key, slug, lang):
+            return {"run_id": key}
+        return {}
+
     @app.post("/products/<slug>/queue")
     @product_transaction
     def build_queue(slug):
@@ -1053,12 +1064,14 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                     segments, photos = _form_rows(request.form, lang, prefix=f"ver{idx}_")
                     runs.append(dict(lang=lang, segments=[asdict(s) for s in segments or []],
                                      photos=photos or [], variant_tag=f"_v{int(idx) + 1}",
-                                     writer=args.script, trace_id=getattr(segments, "trace_id", None)))
+                                     writer=args.script, trace_id=getattr(segments, "trace_id", None),
+                                     **run_metadata(slug, lang, f"ver{idx}_")))
             else:
                 for lang in dict.fromkeys(request.form.getlist("lang") or ["hi"]):
                     segments, photos = _form_rows(request.form, lang)
                     runs.append(dict(lang=lang, segments=[asdict(s) for s in segments or []], photos=photos or [],
-                                     writer=args.script, trace_id=getattr(segments, "trace_id", None)))
+                                     writer=args.script, trace_id=getattr(segments, "trace_id", None),
+                                     **run_metadata(slug, lang)))
             queue = app.extensions["render_queue"]
             queue.enqueue(prod, brand, args, request.form.getlist("aspect") or ["9:16"], runs)
             queue.start()
@@ -1127,6 +1140,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
                     segs, pics = _form_rows(request.form, lang, prefix=f"ver{idx}_")
                     if not segs:
                         continue
+                    args.run_id = run_metadata(slug, lang, f"ver{idx}_").get("run_id")
                     written += pipeline_build.build_one(
                         prod, brand, lang, aspects, out_root, args,
                         segments=segs, photo_names=pics, variant_tag=f"_v{int(idx) + 1}",
@@ -1162,6 +1176,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             args.steer += research_note
             for lang in langs:
                 segs, pics = edited.get(lang, (None, None))
+                args.run_id = run_metadata(slug, lang).get("run_id")
                 written += pipeline_build.build_one(
                     prod, brand, lang, aspects, out_root, args,
                     segments=segs, photo_names=pics,
@@ -1220,6 +1235,63 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
     def preview_clear(slug):
         return PreviewCache(out_root / slug).clear()
 
+    def start_review(prod, brand, args, langs, research_note, *, variants=False):
+        if _safe_product_dir(products_root, prod.slug) != prod.dir or args.script not in SCRIPT_CHOICES:
+            raise ValueError("Choose a valid product and script writer.")
+        drafts = []
+        fields = ("aspect", "steer", "tts", "voice_rate", "voice_delivery", "preset", "template",
+                  "visual_effects", "effect_strength", "no_music", "whatsapp_safe", "research_brief_id", "use_research")
+        settings = {k: request.form.getlist(k) for k in fields if k in request.form}
+        settings["script"] = [args.script]
+        for lang in dict.fromkeys(langs):
+            if lang not in LANGS:
+                raise ValueError("Choose a valid language.")
+            previous, pics = _form_rows(request.form, lang)
+            if previous:
+                for field in ("seg_role", "seg_vo", "seg_photo", "seg_overlay", "script_trace_id"):
+                    name = f"{field}_{lang}"
+                    settings[name] = request.form.getlist(name)
+            if prod.collection_members:
+                pics = collections.scene_photos(prod, pics)
+            target = request.form.get("rewrite_lang")
+            if not variants and previous and (request.form.get("write_missing") or target and target != lang):
+                drafts.append((lang, 0, pics, lambda rows=previous: rows))
+                continue
+            options = replace(args)
+            source = _rewrite_context(prod, lang, options, request.form, previous)
+            options.steer += research_note
+            count = VARIANT_COUNT if variants and not source.script_override(lang) else 1
+            for idx in range(count):
+                if variants and args.script == "template":
+                    source = replace(source, seed=zlib.crc32(f"{prod.slug}-variant-{idx}".encode()))
+                drafts.append((lang, idx, pics, partial(scripting_service.build_segments, source, brand, lang, options)))
+        key = reviews.start(prod, brand, args.script, settings, drafts)
+        return redirect(url_for("script_run", key=key), code=303)
+
+    @app.get("/script-runs/<key>")
+    def script_run(key):
+        group = reviews.group(key) if script_runs.enabled() else []
+        if not group:
+            return _not_found_page("This script review has expired or is unavailable.")
+        slug = group[0]["slug"]
+        folder = _safe_product_dir(products_root, slug)
+        if not folder or not folder.is_dir():
+            return _not_found_page("This product is no longer available.")
+        prod = Product.load(folder)
+        running = any(row["status"] == "running" for row in group)
+        choices = {}
+        for row in group:
+            if row.get("segments"):
+                row["lines"] = _rows(prod, [Segment(**s) for s in row["segments"]], row["photos"])
+                if row["status"] == "needs_review":
+                    choices.setdefault(row["lang"], row["variant"])
+        headers = {"Cache-Control": "no-store"}
+        if running:
+            headers["Refresh"] = "2"
+        restore = [lang for lang in LANGS if group[0]["settings"].get(f"seg_vo_{lang}")]
+        return render_template("script_run.html", slug=slug, runs=group, running=running, restore=restore,
+                               choices=choices, settings=group[0]["settings"], batch=group[0]["batch"]), 200, headers
+
     @app.post("/products/<slug>/script")
     def script_preview(slug):
         prod_dir = products_root / slug
@@ -1240,6 +1312,8 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             research_note = research_instructions(slug, request.form)
             if research_note and args.script == "template":
                 raise ValueError("Choose an AI writer to use this research brief, or uncheck Use this brief.")
+            if script_runs.enabled():
+                return start_review(prod, brand, args, langs, research_note, variants=False)
             for lang in langs:
                 previous, kept = _form_rows(request.form, lang)
                 target_lang = request.form.get("rewrite_lang", "")
@@ -1295,6 +1369,8 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             research_note = research_instructions(slug, request.form)
             if research_note and args.script == "template":
                 raise ValueError("Choose an AI writer to use this research brief, or uncheck Use this brief.")
+            if script_runs.enabled():
+                return start_review(prod, brand, args, langs, research_note, variants=True)
             for lang in langs:
                 previous, pics = _form_rows(request.form, lang)
                 rewrite_prod = _rewrite_context(prod, lang, args, request.form, previous)
@@ -1341,10 +1417,37 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             return render_template(
                 "build.html", **_build_page_ctx(slug, request.form),
                 **_posted_script_ctx(prod, brand, request.form), start_step=1,
+                review_batch=request.form.get("review_batch"),
                 error="Choose at least one version for each selected language.",
             ), 400
 
-        if any(len(entries) > 1 for entries in picks.values()):
+        review = {}
+        multiple = any(len(entries) > 1 for entries in picks.values())
+        if not request.form.get("review_batch"):
+            review["run_fields"] = {
+                (f"ver{idx}_" if multiple else "") + f"run_id_{lang}": linked
+                for lang, entries in picks.items() for idx, _, _ in entries
+                if (linked := run_metadata(slug, lang, f"ver{idx}_").get("run_id"))
+            }
+        elif script_runs.enabled():
+            selected = {(lang, idx): (segs, pics) for lang, entries in picks.items() for idx, segs, pics in entries}
+            try:
+                states = reviews.approve(request.form["review_batch"], prod, brand, selected)
+            except ValueError as exc:
+                review["error"] = str(exc)
+            else:
+                review["run_fields"] = {
+                    (f"ver{idx}_" if multiple else "") + f"run_id_{lang}": state["run_id"]
+                    for (lang, idx), state in zip(selected, states)
+                }
+                notices = []
+                for state in states:
+                    if state.get("notice"):
+                        notices.append(state["notice"])
+                    notices.extend(issue["message"] for issue in state["fact_issues"])
+                review["review_notices"] = list(dict.fromkeys(notices))
+
+        if multiple:
             # Two or more versions of some language were picked: there is no
             # single "the script" to drop into the editor, so this becomes a
             # build-several-videos job instead -- one video per version,
@@ -1356,7 +1459,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             ]
             return render_template(
                 "build.html", **_build_page_ctx(slug, request.form),
-                **_preview_ctx([], request.form), multi=multi,
+                **_preview_ctx([], request.form), multi=multi, **review,
             )
 
         # The common case -- exactly one version per language -- keeps
@@ -1367,7 +1470,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         ]
         return render_template(
             "build.html", **_build_page_ctx(slug, request.form),
-            **_preview_ctx(previews, request.form),
+            **_preview_ctx(previews, request.form), **review,
         )
 
     @app.post("/products/<slug>/script/compare")

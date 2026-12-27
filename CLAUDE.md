@@ -241,14 +241,21 @@ one is a 0.35s TCP connect, not an HTTP request.
 
 Install `requirements-ai.txt` and set `REELFACTORY_SCRIPT_GRAPH=1` to run
 `script_graph.py` through `ad_prompt.write_with_length_retry`. Without the
-flag or optional packages the original Python writer runs. Keep both extras
-out of the desktop build. The graph has no checkpointer and starts at most
+flag or optional packages the original Python writer runs. Keep these extras
+out of the desktop build. The synchronous writer starts at most
 six model calls within five minutes. Only fresh AI drafts may get one
 fact correction. Remaining numeric claims stay advisory. Pinned and picked
 copy bypass generation. `langchain_adapter.py` isolates LangChain imports,
 disables LangSmith tracing and leaves retries and telemetry to the clients.
 `tests/evals/test_script_baseline.py` compares synthetic replays with
 `tests/evals/baseline_report.json` offline.
+
+With SQLiteSaver available and the same flag, `script_runs.py` serializes
+web drafts per workspace. Each draft pauses at `/script-runs/<id>` after
+fact repair. Only the review graph persists to `workflows/checkpoints.sqlite3`.
+Reopening a paused review never calls the writer. Product deletion clears its
+threads. Startup and review activity prune runs older than 14 days.
+Build and queue always take posted words, even if review metadata expired.
 
 ### The AI writers share one brief (`ad_prompt.py`)
 

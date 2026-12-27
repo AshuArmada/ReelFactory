@@ -491,6 +491,9 @@
 </div>
 {% endif %}
 
+{% if recent_review %}
+  <p class="mb-4"><a class="button" href="{{ url_for('script_run', key=recent_review) }}">Open latest script review</a></p>
+{% endif %}
 {% if reopened_job %}
   <div class="notice mb-5" role="status">
     {{ icon("info", 18) }}
@@ -716,6 +719,18 @@
     <div class="hook-variants-panel" data-hook-panel hidden></div>
 
     <div id="script-step-body">
+    {% if review_batch %}<input type="hidden" name="review_batch" value="{{ review_batch }}">{% endif %}
+    {% if run_fields is not defined and request.endpoint in ('build_run', 'build_queue', 'script_save', 'script_fact_check') %}
+      {% for name, value in request.form.items() if 'run_id_' in name and value|length == 32 %}
+        <input type="hidden" name="{{ name }}" value="{{ value }}">
+      {% endfor %}
+    {% endif %}
+    {% for name, value in (run_fields|default({})).items() %}
+      <input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}
+    {% for message in review_notices %}
+      <div class="notice warn mb-4" role="status"><div class="notice-body">{{ message }}</div></div>
+    {% endfor %}
     {% if script_cleared %}
       <div class="notice mb-4" role="status"><div class="notice-body">Current draft cleared. You can write a new script or load a saved one.</div></div>
     {% endif %}

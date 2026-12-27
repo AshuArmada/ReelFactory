@@ -68,3 +68,4 @@ class RenderOptions:
     cancelled: Callable[[], bool] | None = None
     on_video_start: Callable[[], None] | None = None
     root: Path | None = None
+    run_id: str | None = None

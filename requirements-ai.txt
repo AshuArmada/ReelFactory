@@ -1,3 +1,4 @@
 # Optional script workflow (Python 3.12).
 langchain-core>=1.2,<2
 langgraph>=1.0,<2
+langgraph-checkpoint-sqlite>=3,<4

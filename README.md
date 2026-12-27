@@ -34,7 +34,8 @@ Run commands from the repository root. You need Python 3.11+ (audited on 3.12),
 FFmpeg and ffprobe on PATH, and fonts for the languages you render.
 
 Optional extras (not required for running the CLI, web workspace, or packaged desktop app):
-- `requirements-ai.txt`: installs `langchain-core` and `langgraph` for the opt-in Script Graph A workflow (`REELFACTORY_SCRIPT_GRAPH=1`, adds single-shot advisory claim repair on freshly generated AI scripts).
+- `requirements-ai.txt`: installs `langchain-core`, `langgraph` and `langgraph-checkpoint-sqlite` for the opt-in Script Graph A workflow (`REELFACTORY_SCRIPT_GRAPH=1`, adds single-shot advisory claim repair on freshly generated AI scripts).
+  With the flag and SQLite extra installed, web drafts run in the background. Bookmark `/script-runs/<id>` to return to review, edit and approve drafts, even after restarting. Posted build and queue text always wins. Keep `workflows/checkpoints.sqlite3` private. Runs expire after 14 days and are pruned on startup or review activity. Deleting a product clears its runs immediately.
 - `requirements-observability.txt`: installs the opt-in `langfuse` sink (`REELFACTORY_LANGFUSE=1`).
 
 Desktop window mode is also available via `python -m reelfactory desktop` (or `desktop_windows.bat` on Windows).

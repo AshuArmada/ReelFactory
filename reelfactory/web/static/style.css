@@ -1925,3 +1925,14 @@ html { scroll-padding-bottom: 112px; }
 .chip-meter { min-width: 3.5em; justify-content: center; }
 /* The shortcuts key sits with the utility links, sized to their touch target. */
 .topbar nav .nav-shortcuts { min-height: 44px; padding-inline: var(--space-3); }
+
+.script-review { max-width: 800px; margin: 0 auto; }
+.review-line {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 256px), 1fr));
+  gap: 16px;
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.review-line label { display: grid; align-content: start; gap: 8px; }

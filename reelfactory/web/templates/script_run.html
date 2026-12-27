@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Review scripts | Reel Factory{% endblock %}
+{% block content %}
+<div class="script-review">
+  <h1>Review scripts</h1>
+  <p class="hint">{{ slug }} &middot; {{ settings.script[0] }}</p>
+  {% if running %}
+    <p role="status">Writing your scripts. You can leave and return to this page.</p>
+    <a class="button" href="{{ url_for('script_run', key=batch) }}">Refresh progress</a>
+  {% elif choices %}
+    <p>Select at least one draft per language. Edit the spoken lines and on-screen text before continuing.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('script_pick', slug=slug) }}">
+    <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
+    {% if choices %}<input type="hidden" name="review_batch" value="{{ batch }}">{% endif %}
+    {% for field, values in settings.items() %}
+      {% if not field.startswith(('seg_', 'script_trace_id_')) %}
+        {% for value in values %}<input type="hidden" name="{{ field }}" value="{{ value }}">{% endfor %}
+      {% endif %}
+    {% endfor %}
+    {% for lang in choices %}<input type="hidden" name="lang" value="{{ lang }}">{% endfor %}
+    {% for run in runs %}
+      <section class="section pad-5 mt-4" data-status="{{ run.status }}">
+        <h2>{{ 'Hindi' if run.lang == 'hi' else 'English' }} &middot; Version {{ run.variant + 1 }}</h2>
+        <p class="hint">{{ run.status|replace('_', ' ')|capitalize }}</p>
+        {% if run.status == 'failed' %}
+          <p role="alert">The writer could not finish this draft. Check your writer settings and try again.</p>
+        {% endif %}
+        {% if run.notice %}<p class="notice warn">{{ run.notice }}</p>{% endif %}
+        {% for issue in run.fact_issues %}
+          <p class="notice warn">{% if issue.scene %}Scene {{ issue.scene }}. {% endif %}{{ issue.message }}</p>
+        {% endfor %}
+        {% if not running and run.lines %}
+          {% set prefix = 'ver' ~ run.variant ~ '_' %}
+          {% if run.status == 'needs_review' %}
+            <label><input type="checkbox" name="pick_{{ run.lang }}" value="{{ run.variant }}"
+              {% if choices[run.lang] == run.variant %}checked{% endif %}> Use this draft</label>
+          {% else %}
+            <input type="hidden" name="lang" value="{{ run.lang }}">
+            <input type="hidden" name="pick_{{ run.lang }}" value="{{ run.variant }}">
+            <input type="hidden" name="{{ prefix }}run_id_{{ run.lang }}" value="{{ run.id }}">
+          {% endif %}
+          {% if run.trace_id %}<input type="hidden" name="{{ prefix }}script_trace_id_{{ run.lang }}" value="{{ run.trace_id }}">{% endif %}
+          {% for line in run.lines %}
+            <div class="review-line">
+              <input type="hidden" name="{{ prefix }}seg_role_{{ run.lang }}" value="{{ line.role }}">
+              <input type="hidden" name="{{ prefix }}seg_photo_{{ run.lang }}" value="{{ line.photo }}">
+              <label>Scene {{ loop.index }} &middot; Spoken line
+                <textarea name="{{ prefix }}seg_vo_{{ run.lang }}" rows="2">{{ line.vo }}</textarea>
+              </label>
+              <label>On screen
+                <input name="{{ prefix }}seg_overlay_{{ run.lang }}" value="{{ line.overlay }}">
+              </label>
+            </div>
+          {% endfor %}
+        {% endif %}
+      </section>
+    {% endfor %}
+    <div class="row mt-4">
+      {% if not running and (choices or runs|selectattr('status', 'equalto', 'approved')|list) %}
+        <button class="button primary" type="submit">{{ 'Approve and continue' if choices else 'Open in build editor' }}</button>
+      {% endif %}
+      <a class="button" href="{{ url_for('build_form', slug=slug) }}">Back to product</a>
+    </div>
+  </form>
+  {% if restore and not running %}
+    <form method="post" action="{{ url_for('script_pick', slug=slug) }}" class="mt-4">
+      <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
+      {% for lang in restore %}
+        <input type="hidden" name="lang" value="{{ lang }}">
+        <input type="hidden" name="pick_{{ lang }}" value="0">
+      {% endfor %}
+      {% for field, values in settings.items() %}
+        {% for value in values %}
+          <input type="hidden" name="{{ 'ver0_' if field.startswith(('seg_', 'script_trace_id_')) else '' }}{{ field }}" value="{{ value }}">
+        {% endfor %}
+      {% endfor %}
+      <button class="button" type="submit">Return to my previous draft</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}
