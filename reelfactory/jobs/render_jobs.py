@@ -17,7 +17,7 @@ import time
 from types import SimpleNamespace
 import uuid
 
-from ..domain import fact_check, templates
+from ..domain import fact_check, looks as templates
 from ..observability import telemetry
 from ..scripting.service import SCRIPT_CHOICES, ScriptDraft
 from ..domain.models import Brand, Product
@@ -99,7 +99,7 @@ class RenderQueue:
                     or any(p not in available for p in run["photos"])):
                 raise ValueError("Choose an available picture or clip for every scene before queuing.")
             if product.collection_members:
-                from .product_sets import render_photos
+                from ..domain.product_sets import render_photos
                 render_photos(product, [Segment(**s) for s in run["segments"]], run["photos"])
         # Capture the template values too, so editing a look later cannot
         # silently change a reviewed job. Built-in defaults work identically.

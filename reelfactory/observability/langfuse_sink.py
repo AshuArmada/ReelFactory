@@ -4,12 +4,11 @@ from contextvars import ContextVar
 from datetime import datetime
 import hmac
 from math import isfinite
-from pathlib import Path
 import re
 from threading import Lock, Thread
 from time import monotonic
 
-from ..runtime import paths, settings
+from .. import _bindings
 from .redaction import configured_secrets, redact
 
 _NAMES = {
@@ -225,14 +224,10 @@ class LangfuseObserver:
 
 
 def observer_for(root):
-    if settings.workspace_value("REELFACTORY_LANGFUSE", root) != "1":
+    config = _bindings.langfuse_config(root)
+    if config is None:
         return None
-    root = Path(root or paths.default_workspace()).resolve()
-    public, secret, base = settings.langfuse_values(root / ".env")
-    if not (public and secret and base):
-        return None
-    url = settings.langfuse_url(base)
-    capture = settings.workspace_value("REELFACTORY_LANGFUSE_CONTENT", root) == "1"
+    root, public, secret, url, capture = config
     with _LOCK:
         if public not in _clients:
             try:

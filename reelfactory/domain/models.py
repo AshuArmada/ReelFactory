@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
-from ..storage import atomic_text
+from ._atomic import atomic_text
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 # Short clips can sit in photos/ alongside the stills. Three seconds of someone

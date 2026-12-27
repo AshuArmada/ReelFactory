@@ -28,7 +28,7 @@ from .jobs import calendar_queue as cal
 from .scripting import template_writer as copywriter
 from .providers.stock import stock
 from .providers.tts import voice
-from .domain import effects, templates
+from .domain import effects, looks as templates
 from .pipeline import subtitles
 from .domain.models import Brand, INTENTS, Product
 from .providers.llm.gemini import GeminiError

@@ -2,50 +2,33 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import re
-import secrets
 import shutil
-import subprocess
-import sys
 import tempfile
 import zlib
-from dataclasses import asdict, replace
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
-import yaml
 from flask import redirect, render_template, request, send_from_directory, url_for
-from werkzeug.utils import secure_filename
 
-from ..domain import effects as rf_effects, fact_check, templates as rf_templates
-from ..domain.media_rules import ASPECTS, RenderError
-from ..domain.models import (
-    Brand, CTA_ACTIONS, IMAGE_EXTS, INTENTS, MEDIA_EXTS, Product, TONES, VIDEO_EXTS,
-    next_photo_index, order_photos, read_yaml, write_yaml,
-)
-from ..jobs import product_sets as collections
-from ..pipeline import build as pipeline_build
-from ..pipeline.build import PRESETS, TTS_CHOICES, shot_photos
-from ..pipeline.options import RenderOptions, WriterOptions
-from ..pipeline.render import photo_advice, validate_photos, validate_video
+from ..domain import fact_check
+from ..domain.models import Brand, Product
+from ..domain import product_sets as collections
+from ..pipeline.build import TTS_CHOICES
+from ..pipeline.options import WriterOptions
 from ..providers.llm.gemini import GeminiError
 from ..providers.llm.inception import HostedScriptError
 from ..providers.llm.local import LocalLLMError
-from ..providers.stock import stock
-from ..providers.stock.stock import StockError
 from ..providers.tts import voice as rf_voice
 from ..providers.tts.voice import TTSError
-from ..providers.vision import photo_analysis
 from ..scripting import service as scripting_service, template_writer as copywriter
 from ..scripting.service import SCRIPT_CHOICES
 from ..scripting.template_writer import Segment
-from ..storage import atomic_text, file_lock
-from ..storage import catalog as importer
+from ..storage import file_lock
 from ..workflows import script_runs
 from . import helpers as h
 from .diagnostics import record_failure
-from .preview_cache import PreviewCache
 
 
 def register(app, ctx):
@@ -399,7 +382,7 @@ def register(app, ctx):
         # "lang:index" -- same shape as build_versions/pick_<lang>, so one
         # button carries both pieces the route needs.
         lang, _, idx_text = request.form.get("load_pick", "").partition(":")
-        saved = h._load_saved_scripts(ctx.products_root, slug).get(lang, [])
+        saved = h._app_attr("_load_saved_scripts", h._load_saved_scripts)(ctx.products_root, slug).get(lang, [])
         try:
             if lang not in h.LANGS or not idx_text.isdigit():
                 raise ValueError("Invalid saved script selection")

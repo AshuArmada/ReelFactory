@@ -1,46 +1,25 @@
 """Focused route handlers registered by ``reelfactory.web.app.create_app``."""
 from __future__ import annotations
 
-import os
-import secrets
-import shutil
 import subprocess
 import sys
-import tempfile
-import zlib
-from dataclasses import asdict, replace
-from functools import partial
+from dataclasses import asdict
 from pathlib import Path
 
-import yaml
-from flask import redirect, render_template, request, send_from_directory, url_for
+from flask import render_template, request, send_from_directory, url_for
 from werkzeug.utils import secure_filename
 
-from ..domain import effects as rf_effects, fact_check, templates as rf_templates
 from ..domain.media_rules import ASPECTS, RenderError
-from ..domain.models import (
-    Brand, CTA_ACTIONS, IMAGE_EXTS, INTENTS, MEDIA_EXTS, Product, TONES, VIDEO_EXTS,
-    next_photo_index, order_photos, read_yaml, write_yaml,
-)
-from ..jobs import product_sets as collections
+from ..domain.models import Brand, Product
 from ..pipeline import build as pipeline_build
-from ..pipeline.build import PRESETS, TTS_CHOICES, shot_photos
-from ..pipeline.options import RenderOptions, WriterOptions
-from ..pipeline.render import photo_advice, validate_photos, validate_video
+from ..pipeline.build import TTS_CHOICES
+from ..pipeline.options import RenderOptions
 from ..providers.llm.gemini import GeminiError
 from ..providers.llm.inception import HostedScriptError
 from ..providers.llm.local import LocalLLMError
-from ..providers.stock import stock
-from ..providers.stock.stock import StockError
-from ..providers.tts import voice as rf_voice
 from ..providers.tts.voice import TTSError
-from ..providers.vision import photo_analysis
-from ..scripting import service as scripting_service, template_writer as copywriter
+from ..scripting import service as scripting_service
 from ..scripting.service import SCRIPT_CHOICES
-from ..scripting.template_writer import Segment
-from ..storage import atomic_text, file_lock
-from ..storage import catalog as importer
-from ..workflows import script_runs
 from . import helpers as h
 from .diagnostics import record_failure
 from .preview_cache import PreviewCache

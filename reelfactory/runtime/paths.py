@@ -6,6 +6,10 @@ from pathlib import Path
 import shutil
 import sys
 
+import reelfactory
+
+from .. import _bindings
+
 
 def is_frozen() -> bool:
     """Return True when running from a frozen desktop executable."""
@@ -16,7 +20,7 @@ def bundle_root() -> Path:
     """Return the root directory containing bundled code, templates, and static assets."""
     if is_frozen() and hasattr(sys, "_MEIPASS"):
         return Path(sys._MEIPASS).resolve()
-    return Path(__file__).resolve().parents[2]
+    return Path(reelfactory.__file__).resolve().parent.parent
 
 
 def default_workspace() -> Path:
@@ -85,14 +89,4 @@ def prepend_bundled_bin() -> None:
 
 def activate_workspace(workspace: Path) -> None:
     """Point provider and template modules at ``workspace`` for desktop/custom roots."""
-    from ..providers.llm import gemini, local as local_llm
-    from ..providers.stock import stock
-    from ..domain import templates
-
-    resolved = Path(workspace).expanduser().resolve()
-    gemini.ROOT = resolved
-    local_llm.ROOT = resolved
-    stock.ROOT = resolved
-    templates.ROOT = resolved
-    ws_templates = resolved / "templates"
-    templates.TEMPLATE_DIR = ws_templates if ws_templates.is_dir() else (bundle_root() / "templates")
+    _bindings.activate_workspace(Path(workspace).expanduser().resolve())

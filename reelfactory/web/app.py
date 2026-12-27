@@ -15,10 +15,10 @@ from pathlib import Path
 
 from flask import Flask, request
 
-from ..domain import effects as rf_effects, templates as rf_templates
+from ..domain import effects as rf_effects, looks as rf_templates
 from ..domain.media_rules import ASPECTS
 from ..domain.models import Brand, CTA_ACTIONS, IMAGE_EXTS, INTENTS, MEDIA_EXTS, Product, TONES, VIDEO_EXTS, write_yaml
-from ..jobs import preflight
+from ..runtime.paths import bundle_root
 from ..pipeline import build as pipeline_build
 from ..pipeline.build import PRESETS, TTS_CHOICES, shot_photos
 from ..providers.tts import voice as rf_voice
@@ -50,7 +50,7 @@ from .helpers import (  # noqa: F401
 
 
 def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
-    bundle_web = Path(__file__).resolve().parent
+    bundle_web = bundle_root() / "reelfactory" / "web"
     app = Flask(
         __name__,
         template_folder=str(bundle_web / "templates"),
@@ -191,9 +191,6 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         info = photo_analysis.status(prod_dir, names)
         return {"photo_analysis": info}
 
-    # ------------------------------------------------------------- dashboard
-
-
     def run_metadata(slug, lang, prefix=""):
         key = request.form.get(f"{prefix}run_id_{lang}") or request.form.get("run_id")
         if key and script_runs.enabled() and reviews.valid_id(key, slug, lang):
@@ -216,9 +213,10 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
         _product_form_ctx=_product_form_ctx,
         _photo_analysis_ctx=_photo_analysis_ctx,
     )
-    from . import routes_brand, routes_builds, routes_products, routes_scripts
+    from . import routes_brand, routes_builds, routes_products, routes_scripts, routes_stock
     routes_brand.register(app, ctx)
     routes_products.register(app, ctx)
+    routes_stock.register(app, ctx)
     routes_scripts.register(app, ctx)
     routes_builds.register(app, ctx)
     return app

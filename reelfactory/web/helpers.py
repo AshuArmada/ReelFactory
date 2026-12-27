@@ -23,7 +23,7 @@ import yaml
 from flask import render_template, request
 from werkzeug.utils import secure_filename
 
-from ..domain import effects as rf_effects, fact_check, templates as rf_templates
+from ..domain import effects as rf_effects, fact_check, looks as rf_templates
 from ..domain.media_rules import ASPECTS, RenderError
 from ..domain.models import (
     Brand, CTA_ACTIONS, IMAGE_EXTS, INTENTS, MEDIA_EXTS, Product, TONES, VIDEO_EXTS,
@@ -330,7 +330,7 @@ def _save_scripts(products_root: Path, slug: str, runs,
     """Publish all selected versions in one atomic, serialized library update."""
     p = _saved_scripts_path(products_root, slug)
     with file_lock(p):
-        data = _load_saved_scripts(products_root, slug)
+        data = _app_attr("_load_saved_scripts", _load_saved_scripts)(products_root, slug)
         for lang, name, segments, photo_names in runs:
             picks = list(photo_names or [])
             entry = {
@@ -353,7 +353,7 @@ def _save_scripts(products_root: Path, slug: str, runs,
 def _delete_saved_script(products_root: Path, slug: str, lang: str, index: int) -> bool:
     p = _saved_scripts_path(products_root, slug)
     with file_lock(p):
-        data = _load_saved_scripts(products_root, slug)
+        data = _app_attr("_load_saved_scripts", _load_saved_scripts)(products_root, slug)
         entries = data.get(lang, [])
         if 0 <= index < len(entries):
             del entries[index]

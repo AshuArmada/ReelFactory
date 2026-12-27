@@ -1353,21 +1353,22 @@ reel-factory/
 │   ├── __main__.py          # python -m reelfactory entry point
 │   ├── cli.py               # commands, parser dispatch, lazy desktop entry
 │   ├── desktop.py           # PyWebView desktop wrapper over embedded server
-│   ├── domain/              # Brand/Product models, fact_check, templates, effects, media_rules
-│   ├── runtime/             # bundle/workspace path anchoring and shared .env reader
-│   ├── storage/             # atomic file locks, SQLite Store/records, CSV catalog importer
-│   ├── observability/       # multi-observer telemetry, redaction and opt-in Langfuse sink
+│   ├── domain/              # models, fact checking, product sets, looks and media rules
+│   ├── runtime/             # bundle and workspace paths, settings and preflight
+│   ├── storage/             # atomic files and locks, SQLite records and CSV catalog import
+│   ├── observability/       # telemetry, redaction, deterministic evals and opt-in Langfuse
 │   ├── providers/           # llm/, tts/, vision/, video/, stock/, research/, social/
-│   ├── scripting/           # service, shared brief, writers, eval scorers
+│   ├── scripting/           # drafting service, shared brief and writers
 │   ├── pipeline/            # typed options, build_one, two-pass render and subtitles
 │   ├── workflows/           # LangGraph Script Graph A & SQLite checkpointer, Growth Graph B
-│   ├── jobs/                # render_jobs queue, calendar scheduling, preflight, product_sets
-│   ├── growth/              # research briefs, Postiz drafts/sync and performance insights
+│   ├── jobs/                # render queue, calendar queue, runner and publishing
+│   ├── growth/              # store, briefs, Postiz drafts and performance insights
 │   └── web/
 │       ├── app.py           # Flask app factory wiring feature blueprints & route modules
 │       ├── helpers.py       # shared web form parsing, script library and file helpers
 │       ├── routes_brand.py  # dashboard, brand config and asset routes
-│       ├── routes_products.py # product CRUD, CSV import, stock and collection routes
+│       ├── routes_products.py # product editing, CSV import, photo and collection routes
+│       ├── routes_stock.py  # stock photo search and selection
 │       ├── routes_scripts.py  # script generation, review runs, saving and TTS sample routes
 │       ├── routes_builds.py # synchronous builds, background queue, previews and outputs
 │       ├── api_settings.py  # API configuration page and local persistence

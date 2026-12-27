@@ -5,7 +5,8 @@ from typing import TypedDict
 
 from ..domain import fact_check
 from ..observability import telemetry
-from ..scripting import brief as ad, evals
+from ..scripting import brief as ad
+from ..observability import evals
 from ..providers.llm.langchain_adapter import tracing_context  # Disable tracing before importing LangGraph.
 from ..scripting.template_writer import Segment
 from langgraph.graph import END, START, StateGraph

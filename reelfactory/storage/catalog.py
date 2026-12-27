@@ -26,7 +26,7 @@ from pathlib import Path
 import re
 import shutil
 
-from ..domain import templates
+from ..domain import looks as templates
 from ..domain.models import CTA_ACTIONS, INTENTS, Product, read_yaml, write_yaml
 
 MAX_ROWS = 500

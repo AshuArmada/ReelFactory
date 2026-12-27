@@ -1,45 +1,11 @@
 """Read workspace .env files without changing the process environment."""
-from collections.abc import Iterable, Iterator, Set
+from collections.abc import Iterable, Set
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from ..domain.dotenv import entries, entry, lookup, read_env
 from . import paths
-
-
-def read_env(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8-sig")
-    except FileNotFoundError:
-        return ""
-
-
-def entry(line: str) -> tuple[str, str] | None:
-    name, sep, value = line.strip().partition("=")
-    if not sep or name.startswith("#"):
-        return None
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-        value = value[1:-1]
-    return name.strip().strip("\"'").lower(), value
-
-
-def entries(text: str) -> Iterator[tuple[str, str]]:
-    for line in text.splitlines():
-        pair = entry(line)
-        if pair is not None:
-            yield pair
-
-
-def lookup(pairs: Iterable[tuple[str, str]], names: Set[str], *, last: bool = False) -> str | None:
-    match = None
-    for key, value in pairs:
-        if key in names:
-            if last:
-                match = value
-            elif value:
-                return value
-    return match
 
 
 def dotenv_value(names: Set[str], root: Path | None = None, *, last: bool = False) -> str | None:
@@ -91,3 +57,15 @@ def langfuse_url(value: str) -> str:
             or (parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"})):
         raise ValueError(message)
     return value.rstrip("/")
+
+
+def langfuse_config(root):
+    """Resolve the opt-in and validated exporter configuration for a workspace."""
+    if workspace_value("REELFACTORY_LANGFUSE", root) != "1":
+        return None
+    root = Path(root or paths.default_workspace()).resolve()
+    public, secret, base = langfuse_values(root / ".env")
+    if not (public and secret and base):
+        return None
+    capture = workspace_value("REELFACTORY_LANGFUSE_CONTENT", root) == "1"
+    return root, public, secret, langfuse_url(base), capture

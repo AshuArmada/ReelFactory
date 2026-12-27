@@ -5,7 +5,7 @@ import re
 from flask import Blueprint, current_app, redirect, render_template, request, Response, url_for
 from werkzeug.datastructures import MultiDict
 
-from ..domain import effects, fact_check, templates
+from ..domain import effects, fact_check, looks as templates
 from ..pipeline.build import PRESETS, TTS_CHOICES
 from ..domain.media_rules import ASPECTS
 from ..jobs.render_jobs import OPTIONAL_SETTINGS, RenderQueue, SETTINGS

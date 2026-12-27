@@ -7,6 +7,7 @@ import os
 import time
 import requests
 
+from ... import _bindings
 from ...observability import telemetry
 from . import local as local_llm
 from .base import Capabilities, LLMRequest, LLMResult, Usage, completed, observed_completion
@@ -117,3 +118,8 @@ def completion(provider: str, prompt: str, *, root: Path | None = None, model: s
             return content
         except (ValueError, KeyError, IndexError, TypeError):
             raise HostedScriptError(f"{label} returned no usable script text. Please retry.") from None
+
+
+def build(product, brand, lang, provider, steer="", root: Path | None = None):
+    """Run the legacy hosted script entry point through the scripting service."""
+    return _bindings.inception_writer(product, brand, lang, provider, steer=steer, root=root)

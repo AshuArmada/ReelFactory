@@ -9,18 +9,11 @@ from __future__ import annotations
 import random
 import re
 import zlib
-from dataclasses import dataclass
 
 from ..domain.models import Brand, NO_PRICE_INTENTS, OFFER_EARLY_INTENTS, Product
+from ..domain.script_rules import Segment
 
 LANGS = ("hi", "en")
-
-
-@dataclass
-class Segment:
-    role: str        # hook | reveal | usp | proof | price | cta
-    vo: str          # what the voice says
-    overlay: str     # short text burned on screen
 
 
 # --------------------------------------------------------------------------- copy
@@ -244,7 +237,7 @@ def build(product: Product, brand: Brand, lang: str, variant: int = 0) -> list[S
         ]
 
     if product.collection_members:
-        from ..jobs.product_sets import member_product
+        from ..domain.product_sets import member_product
         opening = (f"{brand.name} पर क्या-क्या उपलब्ध है? आइए, हमारी रेंज देखें।" if lang == "hi"
                    else f"What can you find at {brand.name}? Let's explore the range.")
         segments = [Segment("hook", opening, brand.name)]

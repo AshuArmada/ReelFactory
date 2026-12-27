@@ -1,119 +1,139 @@
-"""Architecture boundary checks enforcing clean dependency direction and lazy CLI startup."""
+"""Architecture boundary checks for canonical modules and compatibility aliases."""
 from __future__ import annotations
 
 import ast
+import importlib
 from pathlib import Path
 import subprocess
 import sys
+
+import pytest
 
 from reelfactory.pipeline.options import RenderOptions, WriterOptions
 
 
 PKG_ROOT = Path(__file__).resolve().parents[1] / "reelfactory"
 
+_SUPPORT = {"domain", "runtime", "storage", "observability"}
+_FEATURES = _SUPPORT | {"providers", "scripting", "pipeline", "jobs", "workflows", "growth"}
 
-def _imported_modules(py_file: Path) -> set[str]:
-    tree = ast.parse(py_file.read_text(encoding="utf-8-sig"), filename=str(py_file))
-    found = set()
-    rel_parts = py_file.relative_to(PKG_ROOT.parent).parts[:-1]
+# Sibling feature packages at the same level may not depend on each other.
+# Pipeline composes scripting, and the entry points may launch the web app.
+_ALLOWED = {
+    "domain": set(),
+    "runtime": {"domain", "_bindings"},
+    "storage": {"domain"},
+    "observability": {"domain", "_bindings"},
+    "providers": _SUPPORT | {"_bindings"},
+    "scripting": _SUPPORT | {"providers", "_bindings"},
+    "pipeline": _SUPPORT | {"providers", "scripting"},
+    "jobs": _SUPPORT | {"providers", "scripting", "pipeline"},
+    "workflows": _SUPPORT | {"providers", "scripting", "pipeline"},
+    "growth": _SUPPORT | {"providers", "scripting", "pipeline"},
+    "web": _FEATURES,
+    "desktop": _FEATURES | {"web"},
+    "cli": _FEATURES | {"web", "desktop"},
+    "__main__": {"cli", "runtime"},
+    "__init__": {"_composition"},
+    "_bindings": set(),
+    "_composition": _FEATURES | {"_bindings"},
+}
+
+_EXTERNAL = {
+    "domain": {"yaml"},
+    "storage": {"yaml"},
+    "observability": {"langfuse", "opentelemetry"},
+    "providers": {"edge_tts", "gtts", "requests", "langchain_core", "langsmith", "pydantic"},
+    "jobs": {"yaml"},
+    "workflows": {"langgraph", "langchain_core"},
+    "web": {"flask", "requests", "werkzeug", "yaml"},
+    "desktop": {"webview", "werkzeug"},
+}
+
+_LEGACY = """
+ad_prompt ai_script ai_video calendar collections config effects elevenlabs
+evals fact_check frame_editor gemini hosted_script importer langchain_adapter
+langfuse_sink llm local_llm local_script paths photo_analysis preflight publish
+redaction render render_jobs research runner script script_graph script_runs
+settings social stock subtitles telemetry templates voice
+""".split()
+
+
+def _imported_modules(path: Path):
+    package = ("reelfactory", *path.relative_to(PKG_ROOT).parts[:-1])
+    tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            for alias in node.names:
-                found.add(alias.name)
+            yield from ((alias.name, node.lineno) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            mod = node.module or ""
-            if node.level:
-                base = rel_parts[:len(rel_parts) - node.level + 1]
-                prefix = ".".join(base)
-                full = f"{prefix}.{mod}" if (prefix and mod) else (prefix or mod)
-            else:
-                full = mod
-            found.add(full)
-            for alias in node.names:
-                if full:
-                    found.add(f"{full}.{alias.name}")
-    return found
+            base = package[:len(package) - node.level + 1] if node.level else ()
+            prefix = ".".join((*base, node.module) if node.module else base)
+            if prefix == "reelfactory":
+                yield from ((f"{prefix}.{alias.name}", node.lineno) for alias in node.names)
+            elif prefix:
+                yield prefix, node.lineno
 
 
-def _assert_no_forbidden(package_dir: Path, forbidden_prefixes: tuple[str, ...], *, allow: set[str] = frozenset()):
-    for path in sorted(package_dir.rglob("*.py")):
-        rel = path.relative_to(PKG_ROOT).as_posix()
-        imports = _imported_modules(path)
-        bad = sorted(
-            mod for mod in imports
-            if mod.startswith(forbidden_prefixes) and mod not in allow
-        )
-        assert not bad, f"{rel} imported forbidden upper-layer module(s): {bad}"
+def test_canonical_imports_only_point_downward():
+    violations = []
+    for path in sorted(PKG_ROOT.rglob("*.py")):
+        relative = path.relative_to(PKG_ROOT)
+        if len(relative.parts) == 1 and path.stem in _LEGACY:
+            continue
+        layer = relative.parts[0] if len(relative.parts) > 1 else path.stem
+        if layer not in _ALLOWED:
+            violations.append(f"{relative} has no declared layer")
+            continue
+        for module, line in _imported_modules(path):
+            top, _, remaining = module.partition(".")
+            if top == "reelfactory":
+                target = remaining.partition(".")[0]
+                if not target or target == layer or target in _ALLOWED[layer]:
+                    continue
+            elif top in sys.stdlib_module_names or top in _EXTERNAL.get(layer, set()):
+                continue
+            violations.append(f"{relative}:{line} imports {module}")
+    assert not violations, "\n".join(violations)
 
 
-def test_web_and_jobs_do_not_import_cli():
-    checked = [*(PKG_ROOT / "jobs").glob("*.py"), *(PKG_ROOT / "web").glob("*.py")]
-    for path in checked:
-        imports = _imported_modules(path)
-        assert not any(
-            mod == "reelfactory.cli" or mod.startswith("reelfactory.cli.")
-            for mod in imports
-        ), f"{path.relative_to(PKG_ROOT.parent)} must not depend on reelfactory.cli (found: {imports})"
+@pytest.mark.parametrize("name", _LEGACY)
+def test_legacy_modules_are_silent_aliases(name):
+    path = PKG_ROOT / f"{name}.py"
+    contents = path.read_text(encoding="utf-8-sig")
+    nodes = ast.parse(contents).body
+    assert len(nodes) == 3
+    target = nodes[1]
+    assert isinstance(target, ast.ImportFrom) and target.level == 1
+    assert target.module.split(".")[0] in _FEATURES
+    (alias,) = target.names
+    assert contents.splitlines() == [
+        "import sys",
+        f"from .{target.module} import {alias.name} as _module",
+        "sys.modules[__name__] = _module",
+    ]
 
 
-def test_domain_and_observability_have_zero_upward_dependencies():
-    upper = (
-        "reelfactory.providers", "reelfactory.scripting", "reelfactory.pipeline",
-        "reelfactory.workflows", "reelfactory.jobs", "reelfactory.growth",
-        "reelfactory.web", "reelfactory.cli", "reelfactory.desktop",
-    )
-    _assert_no_forbidden(PKG_ROOT / "domain", upper)
-    _assert_no_forbidden(PKG_ROOT / "observability", upper)
-    # runtime.paths.activate_workspace intentionally points workspace globals at provider/domain modules.
-    _assert_no_forbidden(
-        PKG_ROOT / "runtime", upper,
-        allow={
-            "reelfactory.providers", "reelfactory.providers.llm", "reelfactory.providers.llm.gemini",
-            "reelfactory.providers.llm.local", "reelfactory.providers.stock", "reelfactory.providers.stock.stock",
-            "reelfactory.domain", "reelfactory.domain.templates",
-        },
-    )
+def test_relocated_aliases_share_module_state():
+    for legacy, canonical in (
+        ("collections", "domain.product_sets"),
+        ("evals", "observability.evals"),
+        ("gemini", "providers.llm.gemini"),
+        ("paths", "runtime.paths"),
+        ("preflight", "runtime.preflight"),
+        ("render", "pipeline.render"),
+        ("storage", "storage.files"),
+        ("templates", "domain.looks"),
+    ):
+        assert importlib.import_module(f"reelfactory.{legacy}") is importlib.import_module(f"reelfactory.{canonical}")
 
 
-def test_storage_does_not_import_providers_scripting_pipeline_or_interfaces():
-    forbidden = (
-        "reelfactory.providers", "reelfactory.scripting", "reelfactory.pipeline",
-        "reelfactory.workflows", "reelfactory.jobs", "reelfactory.growth",
-        "reelfactory.web", "reelfactory.cli", "reelfactory.desktop",
-    )
-    _assert_no_forbidden(PKG_ROOT / "storage", forbidden)
+def test_desktop_packaging_asset_directories_stay_in_place(monkeypatch, tmp_path):
+    from reelfactory.runtime.paths import bundle_root
 
-
-def test_providers_do_not_import_pipeline_scripting_or_interfaces():
-    forbidden = (
-        "reelfactory.scripting", "reelfactory.pipeline", "reelfactory.workflows",
-        "reelfactory.jobs", "reelfactory.growth", "reelfactory.web",
-        "reelfactory.cli", "reelfactory.desktop",
-    )
-    _assert_no_forbidden(PKG_ROOT / "providers", forbidden)
-
-
-def test_scripting_package_does_not_import_pipeline_or_interfaces():
-    forbidden = (
-        "reelfactory.pipeline", "reelfactory.web", "reelfactory.cli", "reelfactory.desktop",
-        "reelfactory.growth",
-    )
-    # ad_prompt optionally invokes script_graph behind REELFACTORY_SCRIPT_GRAPH=1;
-    # collections/product_sets lives in jobs cleanly. Keep other upward layers forbidden.
-    _assert_no_forbidden(
-        PKG_ROOT / "scripting", forbidden,
-        allow={"reelfactory.jobs.product_sets", "reelfactory.jobs.product_sets.prompt_block",
-               "reelfactory.jobs.product_sets.member_product"},
-    )
-
-
-def test_pipeline_workflows_jobs_and_growth_do_not_import_interfaces():
-    interfaces = ("reelfactory.cli", "reelfactory.desktop", "reelfactory.web")
-    for sub in ("pipeline", "workflows", "jobs", "growth"):
-        _assert_no_forbidden(PKG_ROOT / sub, interfaces)
-
-
-def test_desktop_packaging_asset_directories_stay_in_place():
+    assert bundle_root() == PKG_ROOT.parent
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    assert bundle_root() == tmp_path
     assert (PKG_ROOT / "web" / "templates").is_dir()
     assert (PKG_ROOT / "web" / "static").is_dir()
 

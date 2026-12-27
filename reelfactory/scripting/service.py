@@ -10,7 +10,8 @@ import zlib
 
 from ..observability import telemetry
 from ..providers.llm import inception as hosted_script
-from . import ai_script, evals, inception_script, local_script, template_writer as copywriter
+from ..observability import evals
+from . import ai_script, inception_script, local_script, template_writer as copywriter
 from ..domain.models import Brand, Product
 
 SCRIPT_CHOICES = ["template", "ai", "local", "inception"]

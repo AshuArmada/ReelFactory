@@ -15,7 +15,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..domain import effects, templates
+from ..domain import effects, looks as templates
 from ..domain.media_rules import (  # noqa: F401
     ASPECTS, MAX_UPSCALE, MAX_ZOOM, MIN_KEPT, OVERSAMPLE, PAN_ZOOM,
     PhotoNote, RenderError, photo_notes,

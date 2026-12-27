@@ -4,14 +4,14 @@ from pathlib import Path
 import re
 from urllib.parse import quote
 
-from ..runtime import settings
+from ..domain import dotenv
 
 
 def configured_secrets(*env_paths: Path) -> tuple[str, ...]:
     pairs = list(os.environ.items())
     for path in set(env_paths):
         try:
-            pairs.extend(settings.entries(settings.read_env(path)))
+            pairs.extend(dotenv.entries(dotenv.read_env(path)))
         except (OSError, UnicodeError):
             pass
     secrets = set()

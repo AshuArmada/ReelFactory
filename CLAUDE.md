@@ -600,7 +600,15 @@ through `publish.get(platform)`, which returns a `Publisher` — `dryrun` and
   CLI imports and existing monkeypatches keep working; keep `web/templates/`
   and `web/static/` in place for `scripts/build_desktop_exe.ps1`, and split
   route handlers in `web/routes_*.py` (`helpers.py` for shared form/YAML code).
-  `tests/test_architecture_layers.py` enforces downward-only AST imports.
+  Maintain the dependency direction checked by `tests/test_architecture_layers.py`.
+  Entry points call jobs, workflows and growth. Those packages use scripting
+  and pipeline, which use providers and domain rules. Runtime, storage and
+  observability share domain contracts. The package composition root wires
+  optional integrations, including Script Graph A, without loading them on CLI startup.
+- Keep reusable checks and data contracts in `domain/`, readiness checks in
+  `runtime/preflight.py`, local persistence in `storage/` and deterministic
+  scoring in `observability/evals.py`. Register stock, products, brand, scripts
+  and builds in their respective modules under `web/` to preserve Flask endpoints.
 - When adding a `Product` or `Brand` field, update the dataclass in
   `domain/models.py` (`config.py`), and if it should be user-editable from
   the web UI, add it to the field lists in `web/helpers.py` and the template.
