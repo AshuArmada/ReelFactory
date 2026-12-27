@@ -1221,43 +1221,55 @@ speaking speed (`+8%` is default; `-5%` is slower and calmer).
 
 ## Architecture and how it works
 
-Reel Factory is a local Python application with two entry points: a Flask web
-UI and a command-line interface. Both use the same product models, script
-writers, voice generation and FFmpeg renderer. YAML and JSON files provide
-persistence; there is no application database, message broker or background
-render worker. Browser generation and builds run synchronously in the request.
+Reel Factory is a local layered Python application with three front ends: a
+Flask browser UI, a PyWebView desktop window (`desktop.py`), and a command-line
+interface (`cli.py`). All three share the same `domain/`, `scripting/`,
+`pipeline/`, `jobs/`, `workflows/`, and `growth/` packages without duplicating
+business rules or rendering logic. YAML files hold brand/product configs, a local
+`.env` holds credentials, and SQLite databases handle background render jobs
+(`jobs/render_jobs.py`), growth briefs/posts (`storage/records.py`), and
+opt-in LangGraph script checkpoints (`workflows/checkpoints.sqlite3`). Browser
+script reviews and video builds can run either synchronously or in background
+queues while preserving your posted edits as authoritative.
 
 ### HLD: system boundaries and services
 
-This is the high-level design: where the application runs, how users reach it,
-what it stores, and which operations cross into external services. Boxes are
+This is the high-level design: where the application runs (Browser UI, PyWebView
+desktop app, and CLI), how routes/commands cross into workflows (`Script Graph A`
+and `Growth Graph B`), background queues, core scripting/FFmpeg rendering,
+provider adapters (`LLMClient` port + TTS/Vision/Stock/Social), local storage
+(YAML, media, `.env`, SQLite), telemetry (`/debug` + optional metadata-only
+Langfuse), and which operations cross into external services. Boxes represent
 logical responsibilities, not independently deployed microservices.
 
 [![High-level design showing local application boundaries and external services](docs/architecture/hld-system.svg)](docs/architecture/hld-system.svg)
 
 [Editable Mermaid source](docs/architecture/hld-system.mmd)
 
-The built-in script writer does not call a text API. Script writing, image
-analysis and narration are separate provider choices: selecting a script
-writer does not select the voice provider or change Gemini photo analysis.
-The diagram shows the main data/dependency paths; image and stock clients also
-resolve credentials from the configured environment. Rendering stays local.
+The built-in template writer does not call a text API. Script writing, image
+analysis, narration, stock search, research, and social publishing are
+independent provider choices, and every outbound telemetry/Langfuse feature is
+off by default (`REELFACTORY_LANGFUSE=1` exports redacted metadata only). Video
+encoding always stays local with FFmpeg.
 
 ### LLD: module connections
 
-The low-level design below maps responsibilities to the actual modules and
-functions. The web layer calls the same orchestration functions as the CLI;
-there is no second video engine hidden in the frontend.
+The low-level design below maps responsibilities across the organized
+subpackages (`domain/`, `runtime/`, `storage/`, `observability/`, `providers/`,
+`scripting/`, `pipeline/`, `workflows/`, `jobs/`, `growth/`, and `web/routes_*.py`).
+All interfaces delegate to the same application core; there is no second video
+engine or validator hidden in the frontend.
 
 [![Low-level module and function dependency diagram](docs/architecture/lld-modules.svg)](docs/architecture/lld-modules.svg)
 
 [Editable Mermaid source](docs/architecture/lld-modules.mmd)
 
-`collections.render_photos()` applies only to collections; ordinary products
+`product_sets.render_photos()` applies only to collections; ordinary products
 use the normal filename/cycle mapping. An explicit saved script override can
 bypass AI generation. Inception rejects new Hindi generation before making a
-request. The shared validator may make bounded correction requests; the arrows
-above show the successful path rather than every retry branch.
+request. With `REELFACTORY_SCRIPT_GRAPH=1`, `workflows/script_graph.py` wraps
+format/length retries, Hindi editing, and at most one advisory numeric-claim
+repair on freshly generated text.
 
 ### LLD: core data contracts
 
@@ -1286,11 +1298,12 @@ picks, so editing a line does not cause the writer to replace it during renderin
 
 [Editable Mermaid source](docs/architecture/lld-request-sequence.mmd)
 
-The diagram describes **Build video**, where speech and FFmpeg run within the
-request. **Queue in background** uses saved inputs and a serial background
-worker instead. A failure stops the affected job or request. Neither the
-browser nor the renderer is responsible for judging whether the model's prose
-sounds human—that remains a writing/review concern before the build.
+The diagram describes **Build video** (`pipeline/build.py`), where speech and
+FFmpeg run within the request. **Queue in background** routes saved inputs
+through `jobs/render_jobs.py` using an immutable media snapshot instead, while
+`REELFACTORY_SCRIPT_GRAPH=1` adds an optional single-shot claim repair and
+checkpointed `/script-runs/<id>` review step before building. Posted scene words
+and photo filenames always remain authoritative.
 
 ### LLD: photo context and collection lifecycle
 
