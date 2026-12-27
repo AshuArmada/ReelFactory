@@ -8,8 +8,10 @@ from pathlib import Path
 from uuid import uuid4
 import zlib
 
-from .. import ai_script, evals, hosted_script, local_script, script as copywriter, telemetry
-from ..config import Brand, Product
+from ..observability import telemetry
+from ..providers.llm import inception as hosted_script
+from . import ai_script, evals, inception_script, local_script, template_writer as copywriter
+from ..domain.models import Brand, Product
 
 SCRIPT_CHOICES = ["template", "ai", "local", "inception"]
 _session = ContextVar("reelfactory_script_session", default=None)
@@ -93,7 +95,7 @@ def _build_segments(prod, brand, lang, args, variant, *, root):
             steer=steer, root=root,
         )
     if source in hosted_script.PROVIDERS:
-        return hosted_script.build(prod, brand, lang, source, steer=steer, root=root)
+        return inception_script.build(prod, brand, lang, source, steer=steer, root=root)
     # The template writer has no model to steer; it picks a fresh hook each
     # time, so asking again is still how you get a different opening line.
     return copywriter.build(prod, brand, lang, variant)

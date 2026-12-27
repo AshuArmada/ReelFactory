@@ -7,8 +7,9 @@ import re
 
 from flask import Blueprint, current_app, redirect, render_template, request, Response, url_for
 
-from .. import growth, research
-from ..social import PLATFORMS, Postiz, setting
+from .. import growth
+from ..providers.research import research
+from ..providers.social.social import PLATFORMS, Postiz, setting
 
 bp = Blueprint("growth", __name__, url_prefix="/growth")
 

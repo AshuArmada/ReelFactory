@@ -11,10 +11,11 @@ import uuid
 import weakref
 
 from flask import before_render_template, current_app, g, got_request_exception, request
-from .. import gemini, telemetry
-from ..redaction import configured_secrets, redact
-from ..hosted_script import HostedScriptError
-from ..local_llm import LocalLLMError
+from ..observability import telemetry
+from ..providers.llm import gemini
+from ..observability.redaction import configured_secrets, redact
+from ..providers.llm.inception import HostedScriptError
+from ..providers.llm.local import LocalLLMError
 from .debugger import Activity, bp as debugger_blueprint
 
 

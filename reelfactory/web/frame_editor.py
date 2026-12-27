@@ -7,9 +7,10 @@ import uuid
 
 from flask import Blueprint, current_app, request, send_file, url_for
 
-from .. import frame_editor as frames
-from ..config import Product, VIDEO_EXTS, read_yaml, write_yaml
-from ..render import RenderError, probe_photos, validate_photos, validate_video
+from ..providers.video import frame_editor as frames
+from ..domain.models import Product, VIDEO_EXTS, read_yaml, write_yaml
+from ..domain.media_rules import RenderError
+from ..pipeline.render import probe_photos, validate_photos, validate_video
 from ..storage import file_lock
 from .diagnostics import record_failure
 

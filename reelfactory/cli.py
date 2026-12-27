@@ -10,7 +10,7 @@
 """
 from __future__ import annotations
 
-from . import telemetry
+from .observability import telemetry
 
 import argparse
 import json
@@ -23,27 +23,30 @@ import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import paths
-from . import calendar as cal
-from . import script as copywriter
-from . import stock, voice
-from . import effects, subtitles, templates
-from .config import Brand, INTENTS, Product
-from .gemini import GeminiError
-from .hosted_script import HostedScriptError
-from .local_llm import LocalLLMError
+from .runtime import paths
+from .jobs import calendar_queue as cal
+from .scripting import template_writer as copywriter
+from .providers.stock import stock
+from .providers.tts import voice
+from .domain import effects, templates
+from .pipeline import subtitles
+from .domain.models import Brand, INTENTS, Product
+from .providers.llm.gemini import GeminiError
+from .providers.llm.inception import HostedScriptError
+from .providers.llm.local import LocalLLMError
 from .pipeline.build import (
     PRESETS, TTS_CHOICES, _describe, _effective_intent, _free_path, _render_variant,
     _script_tag, _shot_photos, _warn, _write_claims, build_one,
 )
-from .render import ASPECTS, PRESET_CRF, RenderError, is_video
-from .runner import Runner
+from .domain.media_rules import ASPECTS, RenderError
+from .pipeline.render import PRESET_CRF, is_video
+from .jobs.runner import Runner
 from .scripting.service import (
     SCRIPT_CHOICES, build_segment_variants as _build_segment_variants,
     build_segments as _build_segments, draft_session,
 )
-from .stock import StockError
-from .voice import TTSError
+from .providers.stock.stock import StockError
+from .providers.tts.voice import TTSError
 
 ROOT = paths.default_workspace()
 WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
@@ -167,7 +170,7 @@ def main(argv=None) -> int:
         return 2
     finally:
         if args.cmd != "desktop":
-            from .langfuse_sink import flush
+            from .observability.langfuse_sink import flush
             flush()
 
 
@@ -339,7 +342,7 @@ def cmd_photos(args) -> int:
 
 def cmd_import(args) -> int:
     """Preview a catalog, and create its products only with --write."""
-    from . import importer
+    from .storage import catalog as importer
     path = Path(args.file)
     if not path.is_file():
         raise FileNotFoundError(f"No catalog file at {path}")

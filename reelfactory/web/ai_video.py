@@ -9,10 +9,11 @@ import uuid
 
 from flask import Blueprint, current_app, request, send_file, url_for
 
-from .. import ai_video as provider
-from ..config import Product, read_yaml, write_yaml
-from ..growth import Store
-from ..render import RenderError, validate_photos, validate_video
+from ..providers.video import ai_video as provider
+from ..domain.models import Product, read_yaml, write_yaml
+from ..storage.records import Store
+from ..domain.media_rules import RenderError
+from ..pipeline.render import validate_photos, validate_video
 from ..storage import file_lock
 from .diagnostics import record_failure
 

@@ -12,8 +12,9 @@ import urllib.error
 import requests
 from flask import Blueprint, current_app, redirect, render_template, request, session, url_for
 
-from .. import gemini, local_llm, settings
-from ..config import Brand, read_yaml, write_yaml
+from ..providers.llm import gemini, local as local_llm
+from ..runtime import settings
+from ..domain.models import Brand, read_yaml, write_yaml
 
 bp = Blueprint('api_settings', __name__)
 _lock = Lock()

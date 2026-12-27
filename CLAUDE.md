@@ -586,10 +586,17 @@ through `publish.get(platform)`, which returns a `Publisher` — `dryrun` and
 
 ## Notes for future changes
 
+- Canonical modules live in layer-aligned subpackages (`domain/`, `runtime/`,
+  `storage/`, `observability/`, `providers/`, `scripting/`, `pipeline/`,
+  `workflows/`, `jobs/`, `growth/`) while top-level files (`config.py`,
+  `gemini.py`, `render.py`, etc.) act as silent `sys.modules` alias shims so
+  CLI imports and existing monkeypatches keep working; keep `web/templates/`
+  and `web/static/` in place for `scripts/build_desktop_exe.ps1`, and split
+  route handlers in `web/routes_*.py` (`helpers.py` for shared form/YAML code).
+  `tests/test_architecture_layers.py` enforces downward-only AST imports.
 - When adding a `Product` or `Brand` field, update the dataclass in
-  `config.py` (strict unknown-key validation will otherwise reject it), and
-  if it should be user-editable from the web UI, add it to the relevant
-  field list in `web/app.py` and the corresponding template.
+  `domain/models.py` (`config.py`), and if it should be user-editable from
+  the web UI, add it to the field lists in `web/helpers.py` and the template.
 - If a new field should reach the AI writers, thread it through
   `ad_prompt.build_prompt()`'s prompt text — the writers don't need
   individual changes, they share this one function.

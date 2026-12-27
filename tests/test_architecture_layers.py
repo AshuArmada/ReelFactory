@@ -35,8 +35,19 @@ def _imported_modules(py_file: Path) -> set[str]:
     return found
 
 
-def test_web_and_render_jobs_do_not_import_cli():
-    checked = [PKG_ROOT / "render_jobs.py", *sorted((PKG_ROOT / "web").glob("*.py"))]
+def _assert_no_forbidden(package_dir: Path, forbidden_prefixes: tuple[str, ...], *, allow: set[str] = frozenset()):
+    for path in sorted(package_dir.rglob("*.py")):
+        rel = path.relative_to(PKG_ROOT).as_posix()
+        imports = _imported_modules(path)
+        bad = sorted(
+            mod for mod in imports
+            if mod.startswith(forbidden_prefixes) and mod not in allow
+        )
+        assert not bad, f"{rel} imported forbidden upper-layer module(s): {bad}"
+
+
+def test_web_and_jobs_do_not_import_cli():
+    checked = [*(PKG_ROOT / "jobs").glob("*.py"), *(PKG_ROOT / "web").glob("*.py")]
     for path in checked:
         imports = _imported_modules(path)
         assert not any(
@@ -45,27 +56,66 @@ def test_web_and_render_jobs_do_not_import_cli():
         ), f"{path.relative_to(PKG_ROOT.parent)} must not depend on reelfactory.cli (found: {imports})"
 
 
-def test_scripting_package_does_not_import_pipeline_or_interfaces():
-    for path in sorted((PKG_ROOT / "scripting").glob("*.py")):
-        imports = _imported_modules(path)
-        forbidden = [
-            m for m in imports
-            if any(m.startswith(p) for p in ("reelfactory.pipeline", "reelfactory.web", "reelfactory.cli", "reelfactory.desktop"))
-        ]
-        assert not forbidden, f"{path.name} imported disallowed upper layer(s): {forbidden}"
-
-
-def test_observability_and_core_do_not_import_interfaces():
-    modules = (
-        "ad_prompt", "ai_video", "evals", "fact_check", "gemini", "growth",
-        "hosted_script", "langfuse_sink", "llm", "local_llm", "photo_analysis", "redaction",
-        "render_jobs", "settings", "telemetry", "script_graph", "script_runs", "langchain_adapter",
+def test_domain_and_observability_have_zero_upward_dependencies():
+    upper = (
+        "reelfactory.providers", "reelfactory.scripting", "reelfactory.pipeline",
+        "reelfactory.workflows", "reelfactory.jobs", "reelfactory.growth",
+        "reelfactory.web", "reelfactory.cli", "reelfactory.desktop",
     )
-    checked = [*(PKG_ROOT / f"{name}.py" for name in modules),
-               *(PKG_ROOT / "pipeline").glob("*.py")]
-    for path in checked:
-        for module in _imported_modules(path):
-            assert not module.startswith(("reelfactory.cli", "reelfactory.desktop", "reelfactory.web")), path
+    _assert_no_forbidden(PKG_ROOT / "domain", upper)
+    _assert_no_forbidden(PKG_ROOT / "observability", upper)
+    # runtime.paths.activate_workspace intentionally points workspace globals at provider/domain modules.
+    _assert_no_forbidden(
+        PKG_ROOT / "runtime", upper,
+        allow={
+            "reelfactory.providers", "reelfactory.providers.llm", "reelfactory.providers.llm.gemini",
+            "reelfactory.providers.llm.local", "reelfactory.providers.stock", "reelfactory.providers.stock.stock",
+            "reelfactory.domain", "reelfactory.domain.templates",
+        },
+    )
+
+
+def test_storage_does_not_import_providers_scripting_pipeline_or_interfaces():
+    forbidden = (
+        "reelfactory.providers", "reelfactory.scripting", "reelfactory.pipeline",
+        "reelfactory.workflows", "reelfactory.jobs", "reelfactory.growth",
+        "reelfactory.web", "reelfactory.cli", "reelfactory.desktop",
+    )
+    _assert_no_forbidden(PKG_ROOT / "storage", forbidden)
+
+
+def test_providers_do_not_import_pipeline_scripting_or_interfaces():
+    forbidden = (
+        "reelfactory.scripting", "reelfactory.pipeline", "reelfactory.workflows",
+        "reelfactory.jobs", "reelfactory.growth", "reelfactory.web",
+        "reelfactory.cli", "reelfactory.desktop",
+    )
+    _assert_no_forbidden(PKG_ROOT / "providers", forbidden)
+
+
+def test_scripting_package_does_not_import_pipeline_or_interfaces():
+    forbidden = (
+        "reelfactory.pipeline", "reelfactory.web", "reelfactory.cli", "reelfactory.desktop",
+        "reelfactory.growth",
+    )
+    # ad_prompt optionally invokes script_graph behind REELFACTORY_SCRIPT_GRAPH=1;
+    # collections/product_sets lives in jobs cleanly. Keep other upward layers forbidden.
+    _assert_no_forbidden(
+        PKG_ROOT / "scripting", forbidden,
+        allow={"reelfactory.jobs.product_sets", "reelfactory.jobs.product_sets.prompt_block",
+               "reelfactory.jobs.product_sets.member_product"},
+    )
+
+
+def test_pipeline_workflows_jobs_and_growth_do_not_import_interfaces():
+    interfaces = ("reelfactory.cli", "reelfactory.desktop", "reelfactory.web")
+    for sub in ("pipeline", "workflows", "jobs", "growth"):
+        _assert_no_forbidden(PKG_ROOT / sub, interfaces)
+
+
+def test_desktop_packaging_asset_directories_stay_in_place():
+    assert (PKG_ROOT / "web" / "templates").is_dir()
+    assert (PKG_ROOT / "web" / "static").is_dir()
 
 
 def test_importing_cli_does_not_load_web_or_desktop_frameworks():

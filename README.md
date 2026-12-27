@@ -1340,46 +1340,30 @@ reel-factory/
 │   ├── __main__.py          # python -m reelfactory entry point
 │   ├── cli.py               # commands, parser dispatch, lazy desktop entry
 │   ├── desktop.py           # PyWebView desktop wrapper over embedded server
-│   ├── scripting/           # provider-agnostic script and variant drafting service
-│   ├── pipeline/            # typed RenderOptions/WriterOptions and video build_one
-│   ├── config.py            # Brand/Product models, YAML loading and validation
-│   ├── settings.py          # shared workspace .env reader
-│   ├── script.py            # offline copy, Segment model, posting captions
-│   ├── ad_prompt.py         # shared advertising brief, scene plan, validation
-│   ├── fact_check.py        # deterministic numeric/unit claim checks and manifests
-│   ├── llm.py               # dependency-free LLMClient/LLMRequest/LLMResult/Usage port
-│   ├── langchain_adapter.py # optional langchain-core BaseChatModel bridge (LangSmith off)
-│   ├── script_graph.py      # optional LangGraph script workflow (REELFACTORY_SCRIPT_GRAPH=1)
-│   ├── evals.py             # deterministic golden script scorers and baseline reports
-│   ├── ai_script.py         # Gemini script adapter
-│   ├── gemini.py            # Gemini HTTP, key resolution, quota/retry handling
-│   ├── hosted_script.py     # Inception script adapter and HTTP calls
-│   ├── local_script.py      # local script adapter
-│   ├── local_llm.py         # OpenAI-compatible local server HTTP client
-│   ├── photo_analysis.py    # per-photo descriptions and combined context
-│   ├── collections.py       # product snapshots, selected media, scene ownership
-│   ├── render_jobs.py       # durable snapshot-based background render queue
-│   ├── stock.py             # Pexels/Pixabay search and downloads
-│   ├── voice.py             # speech clips, duration probing and audio assembly
-│   ├── elevenlabs.py        # ElevenLabs speech integration
-│   ├── subtitles.py         # caption layout and ASS subtitle files
-│   ├── templates.py         # visual-template loading
-│   ├── render.py            # shots, framing, motion and FFmpeg composition
-│   ├── preflight.py         # dashboard readiness checks
-│   ├── telemetry.py         # hierarchical multi-observer telemetry (traces, generations, scores)
-│   ├── redaction.py         # shared secret, contact and path redaction
-│   ├── langfuse_sink.py     # opt-in metadata-only Langfuse observer
-│   ├── growth.py            # research briefs, Postiz drafts/sync and insights
-│   ├── calendar.py          # schedule entries and queue state
-│   ├── runner.py            # prepare/render/publish scheduled entries
-│   ├── publish.py           # dry-run/folder publishers and platform stubs
+│   ├── domain/              # Brand/Product models, fact_check, templates, effects, media_rules
+│   ├── runtime/             # bundle/workspace path anchoring and shared .env reader
+│   ├── storage/             # atomic file locks, SQLite Store/records, CSV catalog importer
+│   ├── observability/       # multi-observer telemetry, redaction and opt-in Langfuse sink
+│   ├── providers/           # llm/, tts/, vision/, video/, stock/, research/, social/
+│   ├── scripting/           # service, shared brief, writers, eval scorers
+│   ├── pipeline/            # typed options, build_one, two-pass render and subtitles
+│   ├── workflows/           # LangGraph Script Graph A and SQLite checkpointer runner
+│   ├── jobs/                # render_jobs queue, calendar scheduling, preflight, product_sets
+│   ├── growth/              # research briefs, Postiz drafts/sync and performance insights
 │   └── web/
-│       ├── app.py           # product, collection, script and build routes
+│       ├── app.py           # Flask app factory wiring feature blueprints & route modules
+│       ├── helpers.py       # shared web form parsing, script library and file helpers
+│       ├── routes_brand.py  # dashboard, brand config and asset routes
+│       ├── routes_products.py # product CRUD, CSV import, stock and collection routes
+│       ├── routes_scripts.py  # script generation, review runs, saving and TTS sample routes
+│       ├── routes_builds.py # synchronous builds, background queue, previews and outputs
 │       ├── api_settings.py  # API configuration page and local persistence
 │       ├── diagnostics.py   # bounded, redacted request/error logs
 │       ├── debugger.py      # live activity history, polling and JSON reports
-│       ├── templates/       # Jinja HTML pages
-│       └── static/          # browser interactions and CSS
+│       ├── templates/       # Jinja HTML pages (kept in place for desktop bundling)
+│       └── static/          # browser interactions and CSS (kept in place for desktop bundling)
+│   # Note: top-level compatibility alias modules (e.g. reelfactory/gemini.py) forward
+│   # transparently to their subpackages so existing CLI & test contracts keep working.
 ├── templates/               # bold.yaml, classic.yaml, premium.yaml: video looks
 ├── products/                # product data and collection drafts
 ├── assets/                  # local brand assets where configured

@@ -7,9 +7,13 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from .. import fact_check, script as copywriter, subtitles, telemetry, templates, voice
-from ..config import Brand, Product
-from ..render import (
+from ..domain import fact_check, templates
+from ..observability import telemetry
+from ..providers.tts import voice
+from ..scripting import template_writer as copywriter
+from . import subtitles
+from ..domain.models import Brand, Product
+from .render import (
     ASPECTS, PRESET_CRF, Shot, WHATSAPP_MAX_BYTES, WHATSAPP_WARN_SECONDS,
     end_card as make_end_card, is_video, photo_notes, plan as plan_shots, probe_photos, render,
     whatsapp_size,
@@ -65,7 +69,7 @@ def shot_photos(prod: Product, count: int, photo_names=None):
         raise ValueError("Choose scene media explicitly to include generated AI clips, or add a product photo.")
     fallback = [defaults[i % len(defaults)] for i in range(count)]
     if prod.collection_members:
-        from ..collections import scene_photos
+        from ..jobs.product_sets import scene_photos
         by_name = {p.name: p for p in prod.photos}
         collection_defaults = scene_photos(prod, photo_names)
         fallback = [by_name[collection_defaults[min(i, len(collection_defaults) - 1)]] for i in range(count)]
@@ -315,7 +319,7 @@ def _build_one(prod, brand, lang, aspects, outroot, args, segments, variant_tag,
         tag = variant_tag or ("" if v == 0 else f"_v{v + 1}")
         picks = photo_names
         if prod.collection_members:
-            from ..collections import render_photos
+            from ..jobs.product_sets import render_photos
             picks = render_photos(prod, draft, photo_names)
         with telemetry.stage("Render version", script_trace_id=getattr(draft, "trace_id", None)):
             written += _render_variant(

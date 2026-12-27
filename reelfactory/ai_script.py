@@ -1,43 +1,6 @@
-"""Turns product facts into a spoken ad script using the Gemini API.
+"""Compatibility alias; see ``reelfactory.scripting.ai_script``."""
+import sys
 
-An alternative to script.py's offline templates. Same output shape (a list of
-Segment) so it drops into the existing voice/subtitle/render pipeline
-unchanged. Prompt-building and response validation are shared with
-local_script.py via ad_prompt.py.
-"""
-from __future__ import annotations
+from .scripting import ai_script as _module
 
-from pathlib import Path
-
-from . import ad_prompt, gemini
-from .llm import LLMRequest
-from .config import Brand, Product
-from .script import Segment
-
-DEFAULT_MODEL = "gemini-2.5-flash"
-
-
-def build(
-    product: Product,
-    brand: Brand,
-    lang: str,
-    model: str = DEFAULT_MODEL,
-    api_key: str | None = None,
-    backup_key: str | None = None,
-    steer: str = "",
-    root: Path | None = None,
-) -> list[Segment]:
-    """Return the ordered segments for one language, written by Gemini."""
-    override = ad_prompt.writer_override(product, lang)
-    if override:
-        return override
-    usps = ad_prompt.selling_points(product, lang)
-    client = gemini.GeminiClient(model, api_key, backup_key, root)
-    schema = ad_prompt.response_schema(product, brand, lang, usps)
-
-    def call_model(prompt_text: str) -> str:
-        return client.complete(LLMRequest(prompt_text, schema)).text
-
-    return ad_prompt.write_with_length_retry(
-        product, brand, lang, usps, steer, call_model, error_cls=gemini.GeminiError,
-    )
+sys.modules[__name__] = _module

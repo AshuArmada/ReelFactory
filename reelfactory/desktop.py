@@ -9,7 +9,7 @@ import webbrowser
 
 from werkzeug.serving import make_server
 
-from . import paths
+from .runtime import paths
 
 
 _EXTERNAL_LINK_JS = """
@@ -182,6 +182,6 @@ def launch(
         try:
             embedded.shutdown()
         finally:
-            from .langfuse_sink import flush
+            from .observability.langfuse_sink import flush
             flush()
     return 0

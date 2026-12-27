@@ -5,11 +5,11 @@ import re
 from flask import Blueprint, current_app, redirect, render_template, request, Response, url_for
 from werkzeug.datastructures import MultiDict
 
-from .. import effects, fact_check, templates
+from ..domain import effects, fact_check, templates
 from ..pipeline.build import PRESETS, TTS_CHOICES
-from ..render import ASPECTS
-from ..render_jobs import OPTIONAL_SETTINGS, RenderQueue, SETTINGS
-from ..script import LANGS
+from ..domain.media_rules import ASPECTS
+from ..jobs.render_jobs import OPTIONAL_SETTINGS, RenderQueue, SETTINGS
+from ..scripting.template_writer import LANGS
 
 bp = Blueprint("render_jobs", __name__, url_prefix="/renders")
 
