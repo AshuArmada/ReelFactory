@@ -26,7 +26,7 @@ def renderer(monkeypatch):
         args.preview_results.append({"path": video, "scenes": [
             {"start": 0, "photo": kwargs["photo_names"][0], "end_card": False}]})
         return [video]
-    monkeypatch.setattr("reelfactory.cli.build_one", build)
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", build)
     return calls
 
 
@@ -67,7 +67,7 @@ def test_preview_errors_are_json_and_product_is_required(client, monkeypatch):
     from reelfactory.render import RenderError
     def fail(*args, **kwargs):
         raise RenderError("Preview renderer unavailable")
-    monkeypatch.setattr("reelfactory.cli.build_one", fail)
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", fail)
     response = client.post(URL, data=draft())
     assert response.status_code == 400
     assert response.json["error"] == "Preview renderer unavailable"

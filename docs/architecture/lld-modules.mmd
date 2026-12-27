@@ -1,40 +1,50 @@
 flowchart TD
-    Route["web/app.py: script_preview / script_variants / build_run"]
-    Command["cli.py: cmd_script / cmd_build"]
-    Config["config.py: Brand.load / Product.load"]
-    Dispatch["cli.py: _build_segments"]
-    Offline["script.py: build"]
-    Adapters["ai_script.py / local_script.py / hosted_script.py: build"]
-    Shared["ad_prompt.py: write_with_length_retry"]
+    Route["web/routes_{scripts,builds,growth}.py & web/render_jobs.py"]
+    Command["cli.py & desktop.py"]
+    Models["domain/models.py: Brand.load / Product.load"]
+    Dispatch["scripting/service.py: build_segments / build_segment_variants"]
+    Offline["scripting/template_writer.py: build"]
+    Writers["scripting/{ai,local,inception}_script.py: build"]
+    Shared["scripting/brief.py: write_with_length_retry"]
+    Graph["workflows/{script_graph,script_runs}.py (optional Script Graph A + SQLiteSaver)"]
+    GrowthGraph["workflows/growth_graph.py -> growth/service.py"]
     Prompt["build_prompt + segment_plan"]
-    Context["photo_analysis.prompt_block + collections.prompt_block"]
-    HTTP["gemini.generate_content / local_llm.chat_completion / hosted_script.completion"]
+    Context["providers/vision/photo_analysis.py + jobs/product_sets.py"]
+    LLMPort["providers/llm/base.py: LLMClient / Usage (+ langchain_adapter.py)"]
+    HTTP["providers/llm/{gemini,local,inception}.py"]
     Validate["parse_segments + validate_segments + check_guardrails"]
-    Hindi["review_hindi: additional edit and validation"]
-    Segments["list of Segment objects"]
-    Build["cli.py: build_one"]
-    Mapping["collections.render_photos for collection builds"]
-    Variant["cli.py: _render_variant"]
-    Voice["voice.synthesize + probe_duration"]
-    Plan["render.plan: shot lengths, timings, pauses"]
-    Audio["voice.concat"]
-    ASS["subtitles.write"]
-    Render["render.render: FFmpeg"]
-    Files["out/slug/*.mp4 and caption.txt"]
-    Route --> Config
-    Command --> Config
-    Config --> Dispatch
-    Dispatch --> Offline --> Segments
-    Dispatch --> Adapters --> Shared
-    Shared --> Prompt
+    Hindi["review_hindi: Hindi edit and validation"]
+    Claims["domain/fact_check.py: deterministic claim check (+ 1x repair_facts in Graph A)"]
+    Segments["ScriptDraft (list of Segment + trace_id)"]
+    Build["pipeline/build.py: build_one (or queued via jobs/render_jobs.py)"]
+    Mapping["jobs/product_sets.py: render_photos for collection builds"]
+    Variant["pipeline/build.py: _render_variant (with whatsapp_safe sizing)"]
+    Voice["providers/tts/voice.py: synthesize + probe_duration"]
+    Plan["pipeline/render.py: plan (shot lengths, timings, pauses)"]
+    Audio["providers/tts/voice.py: concat"]
+    ASS["pipeline/subtitles.py: write"]
+    Render["pipeline/render.py: render (2-pass FFmpeg)"]
+    Telemetry["observability/{telemetry,redaction,langfuse_sink}.py"]
+    Files["out/slug/*.mp4, caption.txt & *.claims.json"]
+
+    Route --> Models
+    Command --> Models
+    Models --> Dispatch
+    Route --> GrowthGraph
+    Dispatch --> Offline --> Claims --> Segments
+    Dispatch --> Writers --> Shared
+    Shared -->|REELFACTORY_SCRIPT_GRAPH=1| Graph --> Prompt
+    Shared -->|default Python path| Prompt
     Context --> Prompt
-    Prompt --> HTTP --> Validate
-    Validate -->|Hindi AI draft| Hindi --> Segments
-    Validate -->|English draft| Segments
+    Prompt --> LLMPort --> HTTP --> Validate
+    Validate -->|Hindi AI draft| Hindi --> Claims
+    Validate -->|English draft| Claims
     Route -->|edited segments bypass generation| Build
     Segments --> Build --> Mapping --> Variant
     Variant --> Voice --> Plan
     Plan --> Audio --> Render
     Plan --> ASS --> Render
-    Variant -->|selected media and visual template| Render
+    Variant -->|selected media, domain/media_rules & template| Render
     Render --> Files
+    Dispatch -. traces, usage & scores .-> Telemetry
+    Build -. render traces .-> Telemetry

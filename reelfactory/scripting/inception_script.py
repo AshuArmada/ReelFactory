@@ -1,0 +1,28 @@
+"""Inception ad-script builder wrapping the Inception transport and shared brief."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from ..providers.llm.base import LLMRequest
+from ..providers.llm.inception import HostedScriptError, InceptionClient, PROVIDERS
+from . import brief as ad_prompt
+
+
+def build(product, brand, lang, provider, steer="", root: Path | None = None):
+    override = ad_prompt.writer_override(product, lang)
+    if override:
+        return override
+    if provider not in PROVIDERS:
+        raise KeyError(provider)
+    if lang == "hi":
+        raise HostedScriptError(
+            "Inception Hindi writing did not pass our language-quality checks. "
+            "Choose Gemini or a Hindi-capable Local model for this script. "
+            "Inception is available for English scripts. Your existing draft is unchanged."
+        )
+    usps = ad_prompt.selling_points(product, lang)
+    client = InceptionClient(root)
+    return ad_prompt.write_with_length_retry(
+        product, brand, lang, usps, steer,
+        lambda prompt: client.complete(LLMRequest(prompt, temperature=0.75)).text, error_cls=HostedScriptError,
+    )

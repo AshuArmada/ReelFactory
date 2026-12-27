@@ -20,7 +20,7 @@ BUILD = "/products/test-rack/build"
 @pytest.fixture
 def calls(monkeypatch, project):
     """Record every build_one call and fake its output files."""
-    import reelfactory.cli as rf_cli
+    import reelfactory.pipeline.build as pipeline_build
     seen = []
 
     def fake_build_one(prod, brand, lang, aspects, outroot, args,
@@ -37,7 +37,7 @@ def calls(monkeypatch, project):
         outdir.mkdir(parents=True, exist_ok=True)
         written = []
         for aspect in aspects:
-            p = rf_cli._free_path(outdir, f"{prod.slug}_{lang}{variant_tag}_{aspect.replace(':','x')}", ".mp4")
+            p = pipeline_build._free_path(outdir, f"{prod.slug}_{lang}{variant_tag}_{aspect.replace(':','x')}", ".mp4")
             p.write_bytes(b"fake")
             written.append(p)
         cap = outdir / f"{prod.slug}_{lang}_caption.txt"
@@ -45,7 +45,7 @@ def calls(monkeypatch, project):
         written.append(cap)
         return written
 
-    monkeypatch.setattr(rf_cli, "build_one", fake_build_one)
+    monkeypatch.setattr(pipeline_build, "build_one", fake_build_one)
     return seen
 
 
@@ -261,9 +261,9 @@ def test_the_caption_is_listed_once_across_several_variants(client, calls):
 
 
 def test_a_render_failure_is_shown_and_keeps_the_words(client, monkeypatch):
-    import reelfactory.cli as rf_cli
+    import reelfactory.pipeline.build as pipeline_build
     from reelfactory.render import RenderError
-    monkeypatch.setattr(rf_cli, "build_one",
+    monkeypatch.setattr(pipeline_build, "build_one",
                         lambda *a, **k: (_ for _ in ()).throw(RenderError("ffmpeg died")))
 
     html = client.post(BUILD, data=form(

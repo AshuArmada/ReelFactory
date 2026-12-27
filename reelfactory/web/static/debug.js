@@ -5,6 +5,8 @@
   var live = document.getElementById("debug-live");
   var summary = document.getElementById("debug-summary");
   var events = document.getElementById("debug-events");
+  var modelCalls = document.getElementById("debug-llm");
+  var modelRows = document.getElementById("debug-llm-rows");
   var connection = document.getElementById("debug-connection");
   var runs = [];
   var lastKey = "";
@@ -15,10 +17,22 @@
     lastKey = nextKey;
     var prevX = window.scrollX, prevY = window.scrollY;
     events.replaceChildren();
+    modelRows.replaceChildren();
+    modelCalls.hidden = true;
     if (!run) { summary.textContent = "No activity yet. Make a change or generate a script in the main tab."; return; }
     summary.textContent = run.status.toUpperCase() + " · " + run.seconds + "s · Reference " + run.id
       + (run.dropped ? " · " + run.dropped + " earlier events omitted" : "");
     run.events.forEach(function (row) {
+      if (row.label === "LLM completion") {
+        var tr = modelRows.insertRow();
+        ["provider", "model", "input_tokens", "output_tokens", "reasoning_tokens", "latency_ms", "finish_reason"]
+          .forEach(function (key) {
+            var value = row.details[key];
+            tr.insertCell().textContent = value == null || value === "" ? "-" : String(value);
+          });
+        modelCalls.hidden = false;
+        return;
+      }
       var li = document.createElement("li");
       var title = document.createElement("strong");
       title.textContent = "+" + row.elapsed + "s — " + row.label;

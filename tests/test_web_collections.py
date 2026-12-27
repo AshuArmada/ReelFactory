@@ -6,6 +6,7 @@ import pytest
 from conftest import PRODUCT, make_product, read_yaml
 from reelfactory.config import Brand, Product
 from reelfactory import cli, script
+from reelfactory.pipeline import build as pipeline_build
 from reelfactory import ad_prompt, gemini, local_llm, photo_analysis
 from conftest import write_yaml
 
@@ -46,7 +47,7 @@ def test_collection_preserves_all_products_and_photo_alignment(client, project, 
         assert len(script.build(prod, brand, lang)) == 6
         return []
 
-    monkeypatch.setattr(cli, "build_one", build_one)
+    monkeypatch.setattr(pipeline_build, "build_one", build_one)
     result = client.post(response.location, data={"lang": "en", "aspect": "9:16"})
     assert result.status_code == 200
     assert len(calls) == 1

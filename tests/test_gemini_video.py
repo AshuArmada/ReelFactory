@@ -117,7 +117,7 @@ def test_gemini_collection_clip_retains_product_and_reaches_build(client, projec
     assert job['name'] in members[1]['media'].values()
     assert job['name'] not in members[0]['media'].values()
     calls = []
-    monkeypatch.setattr(cli, 'build_one', lambda *a, **kw: calls.append(kw) or [])
+    monkeypatch.setattr('reelfactory.pipeline.build.build_one', lambda *a, **kw: calls.append(kw) or [])
     assert client.post(f'/products/{slug}/build', data=dict(lang='en', tts='silent',
         seg_role_en='usp', seg_vo_en='Chair stays comfortable.', seg_overlay_en='Chair',
         seg_photo_en=job['name'])).status_code == 200

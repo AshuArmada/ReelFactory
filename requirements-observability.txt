@@ -1,0 +1,2 @@
+# Optional development export. Langfuse Cloud or self-hosted v4.59+.
+langfuse>=5.3.0,<5.4

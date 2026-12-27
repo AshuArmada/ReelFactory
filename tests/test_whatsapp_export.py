@@ -88,22 +88,23 @@ def _variant(project, monkeypatch, args, durations=(1.0,)):
     prod = Product.load(project / "products/test-rack")
     brand = Brand.load(project / "brand.yaml")
     seen = {}
-    monkeypatch.setattr(cli.voice, "synthesize",
+    import reelfactory.pipeline.build as pipeline_build
+    monkeypatch.setattr("reelfactory.pipeline.build.voice.synthesize",
                         lambda *a, **kw: [SimpleNamespace(duration=d, words=[]) for d in durations])
-    monkeypatch.setattr(cli.voice, "concat", lambda *a, **kw: project / "unused.wav")
+    monkeypatch.setattr("reelfactory.pipeline.build.voice.concat", lambda *a, **kw: project / "unused.wav")
 
     def subs(path, cues, timings, w, h, *a, **kw):
         seen["subs"] = (w, h)
         return project / "unused.ass"
-    monkeypatch.setattr(cli.subtitles, "write", subs)
+    monkeypatch.setattr("reelfactory.pipeline.build.subtitles.write", subs)
 
     def fake_render(shots, ass, track, destination, size, *a, **kwargs):
         seen["size"], seen["whatsapp"] = size, kwargs.get("whatsapp_safe")
         destination.write_bytes(b"video")
-    monkeypatch.setattr(cli, "render", fake_render)
+    monkeypatch.setattr("reelfactory.pipeline.build.render", fake_render)
     segments = [Segment("hook", f"Line {i}", f"Line {i}") for i in range(len(durations))]
-    written = cli._render_variant(prod, brand, "en", ["9:16"], project / "out", args,
-                                  templates.load("classic"), segments, "_v2", writer="ai")
+    written = pipeline_build._render_variant(prod, brand, "en", ["9:16"], project / "out", args,
+                                             templates.load("classic"), segments, "_v2", writer="ai")
     return written, seen
 
 
@@ -176,7 +177,7 @@ def test_build_page_shows_checkbox_and_review_row(client):
 
 def test_sync_build_passes_flag_to_build_one(client, monkeypatch):
     seen = []
-    monkeypatch.setattr(cli, "build_one", lambda *a, **k: seen.append(a[5].whatsapp_safe) or [])
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", lambda *a, **k: seen.append(a[5].whatsapp_safe) or [])
     client.post("/products/test-rack/build", data=reviewed(whatsapp_safe="on"))
     client.post("/products/test-rack/build", data=reviewed())
     assert seen == [True, False]
@@ -210,7 +211,7 @@ def test_queue_worker_forwards_flag_and_recorded_writer(project, app, monkeypatc
     def fake_build(product, brand, lang, aspects, outroot, args, **kwargs):
         calls.append((args.whatsapp_safe, kwargs.get("writer")))
         return []
-    monkeypatch.setattr(cli, "build_one", fake_build)
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", fake_build)
     queue.drain()
     assert calls == [(True, "ai")]
     with pytest.raises(ValueError, match="writer"):

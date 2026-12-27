@@ -30,7 +30,8 @@ class Activity:
 
     def add(self, reference, label, details):
         safe = {'label': self.redact(str(label)), 'details': {
-            key: value if isinstance(value, (int, float, bool)) else self.redact(str(value))[:600]
+            key: value if value is None or isinstance(value, (int, float, bool))
+            or (label == 'Request received' and key == 'route') else self.redact(str(value))[:600]
             for key, value in details.items()}}
         with self.lock:
             run = self.runs.get(reference)

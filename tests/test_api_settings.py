@@ -1,4 +1,5 @@
 import re
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -68,11 +69,11 @@ def test_model_endpoint_and_local_brand_settings(client, project):
     assert brand.name == 'Test Steel Works'
 
 
-@pytest.mark.parametrize('value', ['secret\nINJECT=bad', 'secret\u2028INJECT=bad', 'secret"bad'])
+@pytest.mark.parametrize('value', ['unsafe-key-123\nINJECT=bad', 'unsafe-key-123\u2028INJECT=bad', 'unsafe-key-123"bad'])
 def test_invalid_secret_does_not_leak_or_write(client, project, value):
     response = save(client, provider='inception', INCEPTION_API_KEY=value)
     assert response.status_code == 400
-    assert 'secret' not in response.get_data(as_text=True)
+    assert 'unsafe-key-123' not in response.get_data(as_text=True)
     assert not (project / '.env').exists()
 
 
@@ -115,7 +116,7 @@ def test_save_returns_to_provider_with_specific_feedback(client):
     page = client.get(response.location).get_data(as_text=True)
     assert 'Pexels settings saved' in page
     assert 'data-active-provider="pexels"' in page
-    assert '1 of 8 providers have keys' in page
+    assert '1 of 9 providers have keys' in page
     assert 'dummy-key' not in page
 
 
@@ -128,3 +129,48 @@ def test_validation_keeps_model_edits_but_clears_new_keys(client):
     assert 'value="my-edited-model"' in page
     assert 'aria-invalid="true"' in page
     assert 'private-new-key' not in page
+
+
+def test_api_settings_honors_env_path_and_removes_quoted_alias(client, app, project):
+    path = project / "alternate.env"
+    app.config["API_ENV_PATH"] = path
+    path.write_text("'GOOGLE_API_KEY'=old-secret\nKEEP='unrelated'\n", encoding="utf-8")
+    assert save(client, provider="gemini", GEMINI_API_KEY="replacement").status_code == 302
+    assert path.read_text(encoding="utf-8").splitlines() == ["KEEP='unrelated'", "GEMINI_API_KEY=replacement"]
+    assert not (project / ".env").exists()
+
+
+def test_langfuse_card_saves_masked_keys_and_tests_configured_server(client, project, monkeypatch):
+    public, secret = 'test-public-not-in-html', 'test-secret-not-in-html'
+    response = save(client, provider='langfuse', LANGFUSE_PUBLIC_KEY=public,
+                    LANGFUSE_SECRET_KEY=secret, LANGFUSE_BASE_URL='https://trace.test/team/')
+    assert response.status_code == 302
+    page = client.get(response.location)
+    assert b'id="provider-langfuse"' in page.data
+    assert b'https://trace.test/team' in page.data
+    assert public.encode() not in page.data and secret.encode() not in page.data
+    env = (project / '.env').read_text(encoding='utf-8')
+    assert f'LANGFUSE_PUBLIC_KEY={public}' in env
+    assert 'REELFACTORY_LANGFUSE' not in env
+    remote = MagicMock()
+    remote.__enter__.return_value.status_code = 200
+    remote.__enter__.return_value.json.return_value = {"data": [{"id": "project"}]}
+    request = MagicMock(return_value=remote)
+    monkeypatch.setattr('reelfactory.web.api_settings.requests.get', request)
+    check = client.post('/settings/apis/test', json={'provider': 'langfuse'})
+    assert check.json['ok']
+    request.assert_called_once_with('https://trace.test/team/api/public/projects',
+                                    auth=(public, secret), timeout=5, allow_redirects=False)
+    remote.__enter__.return_value.status_code = 302
+    assert not client.post('/settings/apis/test', json={'provider': 'langfuse'}).json['ok']
+
+
+def test_langfuse_connection_refuses_invalid_environment_url(client, monkeypatch):
+    monkeypatch.setenv('LANGFUSE_PUBLIC_KEY', 'public-key')
+    monkeypatch.setenv('LANGFUSE_SECRET_KEY', 'secret-key')
+    monkeypatch.setenv('LANGFUSE_BASE_URL', 'http://invalid.test:private-port')
+    request = MagicMock()
+    monkeypatch.setattr('reelfactory.web.api_settings.requests.get', request)
+    assert not client.post('/settings/apis/test', json={'provider': 'langfuse'}).json['ok']
+    assert b'private-port' not in client.get('/settings/apis').data
+    request.assert_not_called()

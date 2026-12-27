@@ -237,6 +237,26 @@ expensive way, mid-render or in a finished video. Checks must stay cheap
 (this runs on every dashboard load) and must never raise; the local-server
 one is a 0.35s TCP connect, not an HTTP request.
 
+### Optional script graph
+
+Install `requirements-ai.txt` and set `REELFACTORY_SCRIPT_GRAPH=1` to run
+`script_graph.py` through `ad_prompt.write_with_length_retry`. Without the
+flag or optional packages the original Python writer runs. Keep these extras
+out of the desktop build. The synchronous writer starts at most
+six model calls within five minutes. Only fresh AI drafts may get one
+fact correction. Remaining numeric claims stay advisory. Pinned and picked
+copy bypass generation. `langchain_adapter.py` isolates LangChain imports,
+disables LangSmith tracing and leaves retries and telemetry to the clients.
+`tests/evals/test_script_baseline.py` compares synthetic replays with
+`tests/evals/baseline_report.json` offline.
+
+With SQLiteSaver available and the same flag, `script_runs.py` serializes
+web drafts per workspace. Each draft pauses at `/script-runs/<id>` after
+fact repair. Only the review graph persists to `workflows/checkpoints.sqlite3`.
+Reopening a paused review never calls the writer. Product deletion clears its
+threads. Startup and review activity prune runs older than 14 days.
+Build and queue always take posted words, even if review metadata expired.
+
 ### The AI writers share one brief (`ad_prompt.py`)
 
 `ai_script.py` / `local_script.py` / `hosted_script.py` are thin,
@@ -497,14 +517,53 @@ describes past posts, not cause. Post cards show the tags as a quiet
   failures to a rotating `<workspace>/logs/reelfactory.log` (2 MB × 5). The
   formatter redacts any value whose env/`.env` name looks like a key, token,
   secret or password, plus bearer tokens and key-shaped strings.
-- **`telemetry.py`** is a `ContextVar` sink: `event()`, `stage()` and the
-  `@traced` decorator emit labels and timings from deep in the pipeline
-  without knowing about Flask. A failing sink is swallowed — observability
-  must never turn a good render into a failure. Pass labels and counts, never
-  provider payloads.
+- Script writers use the dependency-free `llm.py` port over the existing Gemini,
+  local and Inception transports. Pass the workspace root to resolve credentials
+  with `settings.py`. Provider keys take the first nonempty alias in file order.
+  Social and research settings take the last entry, including explicit clears.
+- Record one `LLM completion` event per completed script call. Include the provider,
+  model ID, token counts, elapsed milliseconds (including retries), and finish
+  reason. Keep prompts, response text, keys, endpoints, paths and contact details
+  out of these events. Preserve unreported counts as `None` through the debug API.
+- **`telemetry.py`** keeps the legacy `event()`, `stage()` and `@traced`
+  sink for local Debug and queue progress. Context-local observers receive
+  correlated `trace()`, `generation()` and `score()` records. Give each
+  logical model call one generation and emit HTTP retries as events. Bump
+  `ad_prompt.PROMPT_REVISION` or `photo_analysis.ANALYSIS_REVISION` when their
+  prompts change. Fact-check polling stays out of telemetry.
 - **`web/debugger.py`** (`/debug`) is a read-only, bounded view of those
   events (100 requests, 200 events each), redacted with the same formatter.
   It never executes code or shows stack locals.
+
+### Optional observability and script evaluations
+
+Install `requirements-observability.txt` for Langfuse Cloud or a compatible
+self-hosted server (v4.59+). Set `REELFACTORY_LANGFUSE=1` along with
+`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and an explicit
+`LANGFUSE_BASE_URL` in the synthetic development workspace. The sink
+allowlists metadata and applies `redaction.py`, which Debug and logging also
+use. Product slugs are hashed per workspace. Set
+`REELFACTORY_LANGFUSE_CONTENT=1` only for local development debugging with
+synthetic inputs. Restart after changing the URL or secret of an active
+Langfuse project. CLI and desktop exit have a bounded flush.
+
+Final `.claims.json` sidecars can carry a render `trace_id`. Growth copies
+that ID and can upsert latest views after sync when
+`REELFACTORY_LANGFUSE_GROWTH=1` is also set.
+
+`tests/evals/golden/` holds fictional products and saved outputs for
+deterministic checks in `tests/test_evals.py`. `evals.score_baseline()`
+writes JSON for comparisons. The claim score counts unsupported numeric
+and unit claims. Live runs require `REELFACTORY_LIVE_EVALS=1` and
+`pytest -m evals`. `REELFACTORY_EVAL_WRITER` selects `ai`, `local` or
+`inception`.
+
+**Growth brief suggestions (`workflows/growth_graph.py`, `POST /growth/suggest`):**
+suggests angles from research results (`search -> merge -> draft -> critique ->
+revise_angles` at most once), sanitizing untrusted excerpts inside
+`<UNTRUSTED_SOURCES>` with zero model tools, running deterministic
+claim/index/injection critique first, saving briefs idempotently per `run_id`,
+and never calling `growth.submit`/`sync`/`cancel`.
 
 ### API settings (`web/api_settings.py`)
 
@@ -534,10 +593,25 @@ through `publish.get(platform)`, which returns a `Publisher` — `dryrun` and
 
 ## Notes for future changes
 
+- Canonical modules live in layer-aligned subpackages (`domain/`, `runtime/`,
+  `storage/`, `observability/`, `providers/`, `scripting/`, `pipeline/`,
+  `workflows/`, `jobs/`, `growth/`) while top-level files (`config.py`,
+  `gemini.py`, `render.py`, etc.) act as silent `sys.modules` alias shims so
+  CLI imports and existing monkeypatches keep working; keep `web/templates/`
+  and `web/static/` in place for `scripts/build_desktop_exe.ps1`, and split
+  route handlers in `web/routes_*.py` (`helpers.py` for shared form/YAML code).
+  Maintain the dependency direction checked by `tests/test_architecture_layers.py`.
+  Entry points call jobs, workflows and growth. Those packages use scripting
+  and pipeline, which use providers and domain rules. Runtime, storage and
+  observability share domain contracts. The package composition root wires
+  optional integrations, including Script Graph A, without loading them on CLI startup.
+- Keep reusable checks and data contracts in `domain/`, readiness checks in
+  `runtime/preflight.py`, local persistence in `storage/` and deterministic
+  scoring in `observability/evals.py`. Register stock, products, brand, scripts
+  and builds in their respective modules under `web/` to preserve Flask endpoints.
 - When adding a `Product` or `Brand` field, update the dataclass in
-  `config.py` (strict unknown-key validation will otherwise reject it), and
-  if it should be user-editable from the web UI, add it to the relevant
-  field list in `web/app.py` and the corresponding template.
+  `domain/models.py` (`config.py`), and if it should be user-editable from
+  the web UI, add it to the field lists in `web/helpers.py` and the template.
 - If a new field should reach the AI writers, thread it through
   `ad_prompt.build_prompt()`'s prompt text — the writers don't need
   individual changes, they share this one function.

@@ -30,7 +30,7 @@ def test_build_keeps_unselected_drafts_and_unfinished_rows(workspace, monkeypatc
             raise RenderError("Render failed")
         return []
 
-    monkeypatch.setattr("reelfactory.cli.build_one", build)
+    monkeypatch.setattr("reelfactory.pipeline.build.build_one", build)
     response = client.post("/products/chair/build", data=form(
         ("lang", "en"), ("seg_vo_en", "Keep this English draft"),
         ("seg_vo_en", ""), ("seg_overlay_en", "Opening"),

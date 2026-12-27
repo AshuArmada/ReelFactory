@@ -9,7 +9,7 @@ import webbrowser
 
 from werkzeug.serving import make_server
 
-from . import paths
+from .runtime import paths
 
 
 _EXTERNAL_LINK_JS = """
@@ -23,7 +23,7 @@ _EXTERNAL_LINK_JS = """
     if (!raw || raw.charAt(0) === '#') return;
     var url;
     try { url = new URL(link.href, location.href); } catch (_) { return; }
-    if (url.protocol === 'http:' || url.protocol === 'https:')) {
+    if (url.protocol === 'http:' || url.protocol === 'https:') {
       if (url.origin !== location.origin) {
         ev.preventDefault();
         if (window.pywebview && window.pywebview.api && window.pywebview.api.open_external) {
@@ -179,5 +179,9 @@ def launch(
         except TypeError:
             webview.start(debug=debug)
     finally:
-        embedded.shutdown()
+        try:
+            embedded.shutdown()
+        finally:
+            from .observability.langfuse_sink import flush
+            flush()
     return 0

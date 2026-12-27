@@ -7,6 +7,7 @@ import pytest
 
 from conftest import form
 from reelfactory import cli, telemetry
+from reelfactory.pipeline import build as pipeline_build
 from reelfactory.config import Brand, Product
 from reelfactory.render_jobs import RenderQueue, worker_lock
 from reelfactory.script import Segment
@@ -46,7 +47,7 @@ def stub_renderer(monkeypatch, calls):
             telemetry.event("Video saved", filename=path.name, aspect=aspect)
             paths.append(path)
         return paths
-    monkeypatch.setattr(cli, "build_one", build)
+    monkeypatch.setattr(pipeline_build, "build_one", build)
 
 
 def test_snapshot_survives_product_brand_template_changes(queue, project, monkeypatch):
@@ -72,7 +73,7 @@ def test_snapshot_survives_product_brand_template_changes(queue, project, monkey
 def test_missing_snapshot_fails_before_voice_or_render(queue, project, monkeypatch):
     job = enqueue(queue, project)
     (queue.root / "snapshots" / job["snapshot"] / "photos/1.jpg").write_bytes(b"corrupted")
-    monkeypatch.setattr(cli, "build_one", lambda *a, **k: pytest.fail("Changed assets must not render"))
+    monkeypatch.setattr(pipeline_build, "build_one", lambda *a, **k: pytest.fail("Changed assets must not render"))
     queue.drain()
     assert queue.store.get(job["id"])["status"] == "failed"
 
@@ -101,7 +102,7 @@ def test_partial_outputs_survive_failure_and_retry_is_explicit(queue, project, m
         path.write_bytes(b"video")
         telemetry.event("Video saved", filename=path.name, aspect="9:16")
         raise RuntimeError("provider secret-do-not-show")
-    monkeypatch.setattr(cli, "build_one", partial)
+    monkeypatch.setattr(pipeline_build, "build_one", partial)
     queue.drain()
     failed = queue.store.get(job["id"])
     assert failed["status"] == "failed" and failed["completed"] == 1
@@ -121,7 +122,7 @@ def test_partial_outputs_survive_failure_and_retry_is_explicit(queue, project, m
 def test_waiting_cancel_does_not_render_and_running_stop_keeps_job_active(queue, project, monkeypatch):
     job = enqueue(queue, project)
     queue.cancel(job["id"])
-    monkeypatch.setattr(cli, "build_one", lambda *a, **k: pytest.fail("Cancelled job rendered"))
+    monkeypatch.setattr(pipeline_build, "build_one", lambda *a, **k: pytest.fail("Cancelled job rendered"))
     queue.drain()
     assert queue.store.get(job["id"])["status"] == "cancelled"
     with pytest.raises(ValueError):
@@ -157,7 +158,7 @@ def test_two_workers_cannot_render_or_recover_each_others_jobs(queue, project, m
         entered.set()
         assert release.wait(10)
         return []
-    monkeypatch.setattr(cli, "build_one", blocked)
+    monkeypatch.setattr(pipeline_build, "build_one", blocked)
     worker = threading.Thread(target=queue.drain)
     worker.start()
     try:
@@ -184,7 +185,7 @@ def test_worker_picks_up_new_job_while_rendering(project, monkeypatch):
             entered.set()
             assert release.wait(10)
         return []
-    monkeypatch.setattr(cli, "build_one", render)
+    monkeypatch.setattr(pipeline_build, "build_one", render)
     queue.start()
     worker = queue._thread
     try:

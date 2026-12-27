@@ -1,0 +1,845 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "template/reed-lamp",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9743589743589743,
+      "hindi_purity": null,
+      "overlay_length": 10
+    },
+    {
+      "id": "ai/reed-lamp",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 1.0,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/reed-lamp",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 1.0,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "inception/reed-lamp",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 1.0,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/chalk-bowl",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.7435897435897436,
+      "hindi_purity": 1.0,
+      "overlay_length": 9
+    },
+    {
+      "id": "ai/chalk-bowl",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/chalk-bowl",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/loop-planter",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": null,
+      "overlay_length": 6
+    },
+    {
+      "id": "ai/loop-planter",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9487179487179487,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/loop-planter",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9487179487179487,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "inception/loop-planter",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9487179487179487,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/copper-tin",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9024390243902439,
+      "hindi_purity": 1.0,
+      "overlay_length": 8
+    },
+    {
+      "id": "ai/copper-tin",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.1951219512195121,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/copper-tin",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 1.1951219512195121,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/grid-notebook",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8717948717948718,
+      "hindi_purity": null,
+      "overlay_length": 9
+    },
+    {
+      "id": "ai/grid-notebook",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8974358974358975,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/grid-notebook",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8974358974358975,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "inception/grid-notebook",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8974358974358975,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/paper-screen",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.7692307692307693,
+      "hindi_purity": 1.0,
+      "overlay_length": 9
+    },
+    {
+      "id": "ai/paper-screen",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/paper-screen",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/ripple-vase",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8461538461538461,
+      "hindi_purity": null,
+      "overlay_length": 7
+    },
+    {
+      "id": "ai/ripple-vase",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/ripple-vase",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "inception/ripple-vase",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/cloth-pouch",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0769230769230769,
+      "hindi_purity": 0.5373134328358209,
+      "overlay_length": 9
+    },
+    {
+      "id": "ai/cloth-pouch",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/cloth-pouch",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/clay-display",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.7435897435897436,
+      "hindi_purity": null,
+      "overlay_length": 9
+    },
+    {
+      "id": "ai/clay-display",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8974358974358975,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/clay-display",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8974358974358975,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "inception/clay-display",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8974358974358975,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/wood-tray",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.7948717948717948,
+      "hindi_purity": 1.0,
+      "overlay_length": 8
+    },
+    {
+      "id": "ai/wood-tray",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9487179487179487,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/wood-tray",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 0.9487179487179487,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/linen-panel",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8717948717948718,
+      "hindi_purity": null,
+      "overlay_length": 7
+    },
+    {
+      "id": "ai/linen-panel",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/linen-panel",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "inception/linen-panel",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 1.0,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/woven-seat",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.7435897435897436,
+      "hindi_purity": 1.0,
+      "overlay_length": 7
+    },
+    {
+      "id": "ai/woven-seat",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9487179487179487,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/woven-seat",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9487179487179487,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/map-holder",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9743589743589743,
+      "hindi_purity": null,
+      "overlay_length": 7
+    },
+    {
+      "id": "ai/map-holder",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/map-holder",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "inception/map-holder",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9230769230769231,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/ink-box",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0512820512820513,
+      "hindi_purity": 1.0,
+      "overlay_length": 10
+    },
+    {
+      "id": "ai/ink-box",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0769230769230769,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/ink-box",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0769230769230769,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/fold-stand",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.2307692307692308,
+      "hindi_purity": null,
+      "overlay_length": 7
+    },
+    {
+      "id": "ai/fold-stand",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 0.8974358974358975,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/fold-stand",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8974358974358975,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "inception/fold-stand",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8974358974358975,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/orbit-tile",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.717948717948718,
+      "hindi_purity": 1.0,
+      "overlay_length": 9
+    },
+    {
+      "id": "ai/orbit-tile",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9743589743589743,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/orbit-tile",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 0.9743589743589743,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/wick-dish",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.975609756097561,
+      "hindi_purity": null,
+      "overlay_length": 8
+    },
+    {
+      "id": "ai/wick-dish",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0731707317073171,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/wick-dish",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0731707317073171,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "inception/wick-dish",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0731707317073171,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/paper-garland",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.7435897435897436,
+      "hindi_purity": 1.0,
+      "overlay_length": 9
+    },
+    {
+      "id": "ai/paper-garland",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9487179487179487,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/paper-garland",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9487179487179487,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/pocket-scale",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8717948717948718,
+      "hindi_purity": null,
+      "overlay_length": 10
+    },
+    {
+      "id": "ai/pocket-scale",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8717948717948718,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/pocket-scale",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 0.8717948717948718,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "inception/pocket-scale",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.8717948717948718,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/tile-studio",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0,
+      "hindi_purity": 1.0,
+      "overlay_length": 9
+    },
+    {
+      "id": "ai/tile-studio",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9487179487179487,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/tile-studio",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9487179487179487,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/reading-duo",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.7692307692307693,
+      "hindi_purity": null,
+      "overlay_length": 2
+    },
+    {
+      "id": "ai/reading-duo",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.1538461538461537,
+      "hindi_purity": null,
+      "overlay_length": 4
+    },
+    {
+      "id": "local/reading-duo",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.1538461538461537,
+      "hindi_purity": null,
+      "overlay_length": 4
+    },
+    {
+      "id": "inception/reading-duo",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 1.1538461538461537,
+      "hindi_purity": null,
+      "overlay_length": 4
+    },
+    {
+      "id": "template/desk-duo",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.7948717948717948,
+      "hindi_purity": 1.0,
+      "overlay_length": 3
+    },
+    {
+      "id": "ai/desk-duo",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 1.1794871794871795,
+      "hindi_purity": 1.0,
+      "overlay_length": 3
+    },
+    {
+      "id": "local/desk-duo",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 1,
+      "hard_rules": true,
+      "length_ratio": 1.1794871794871795,
+      "hindi_purity": 1.0,
+      "overlay_length": 3
+    },
+    {
+      "id": "template/quiet-ruler",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0,
+      "hindi_purity": null,
+      "overlay_length": 7
+    },
+    {
+      "id": "ai/quiet-ruler",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9743589743589743,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/quiet-ruler",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9743589743589743,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "inception/quiet-ruler",
+      "language": "en",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 0.9743589743589743,
+      "hindi_purity": null,
+      "overlay_length": 5
+    },
+    {
+      "id": "template/jar-lid",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0,
+      "hindi_purity": 1.0,
+      "overlay_length": 11
+    },
+    {
+      "id": "ai/jar-lid",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0256410256410255,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    },
+    {
+      "id": "local/jar-lid",
+      "language": "hi",
+      "shape_valid": true,
+      "ungrounded_claims": 0,
+      "hard_rules": true,
+      "length_ratio": 1.0256410256410255,
+      "hindi_purity": 1.0,
+      "overlay_length": 5
+    }
+  ]
+}

@@ -23,6 +23,13 @@ CLEAR_SAVED = "/products/test-rack/script/saved/clear"
 CLEAR_DRAFT = "/products/test-rack/script/clear"
 
 
+@pytest.fixture(autouse=True)
+def synchronous_editor(monkeypatch):
+    """These assertions exercise the synchronous editor, including Graph A without SQLite."""
+    import sys
+    monkeypatch.setitem(sys.modules, "langgraph.checkpoint.sqlite", None)
+
+
 def write_script(client, lang="hi"):
     return client.post(WRITE, data={"lang": lang, "script": "template"}).get_data(as_text=True)
 
@@ -140,7 +147,7 @@ def test_rewrite_sends_current_draft_and_only_changes_requested_language(client,
         seen.append((lang, args.steer))
         return [Segment("hook", "New opening", "New")]
 
-    monkeypatch.setattr(cli, "_build_segments", rewrite)
+    monkeypatch.setattr("reelfactory.scripting.service.build_segments", rewrite)
     data = editor_form(["Keep this opening"], ["3.jpg"])
     data.setlist("lang", ["hi", "en"])
     data["script"] = "ai"
@@ -180,7 +187,10 @@ def test_inline_rewrite_writer_overrides_template_and_survives_retry(client, mon
         draft = [Segment("hook", "Rewritten opening", "New")]
         return [draft] if endpoint == VARIANTS else draft
 
-    monkeypatch.setattr(cli, "_build_segment_variants" if endpoint == VARIANTS else "_build_segments", generate)
+    monkeypatch.setattr(
+        "reelfactory.scripting.service." + ("build_segment_variants" if endpoint == VARIANTS else "build_segments"),
+        generate,
+    )
     data = editor_form(["Keep this draft"], ["2.jpg"])
     data["rewrite_writer"] = writer  # The earlier step still says template.
     data["steer"] = "Make it a connected story"
@@ -315,7 +325,7 @@ def test_picking_several_versions_becomes_a_multi_build(client):
 
 def test_selected_versions_can_be_edited_and_reselected_without_generation(client, monkeypatch):
     from reelfactory import cli
-    monkeypatch.setattr(cli, "_build_segments", lambda *a, **k: pytest.fail("Reselection must keep the edited words"))
+    monkeypatch.setattr("reelfactory.scripting.service.build_segments", lambda *a, **k: pytest.fail("Reselection must keep the edited words"))
     data = form(("lang", "hi"), ("pick_hi", "0"), ("pick_hi", "2"),
                 ("ver0_seg_vo_hi", "First opening"), ("ver0_seg_photo_hi", "1.jpg"),
                 ("ver2_seg_vo_hi", "Second opening"), ("ver2_seg_photo_hi", "2.jpg"))
@@ -343,7 +353,7 @@ def test_new_language_generation_keeps_existing_edits(client, monkeypatch):
     def generate(prod, brand, lang, args):
         generated.append(lang)
         return [Segment("hook", "New English draft", "English")]
-    monkeypatch.setattr(cli, "_build_segments", generate)
+    monkeypatch.setattr("reelfactory.scripting.service.build_segments", generate)
     data = editor_form(["Keep my edited Hindi"], ["3.jpg"])
     data.setlist("lang", ["hi", "en"])
     data["write_missing"] = "1"
@@ -364,7 +374,7 @@ def test_generation_failure_keeps_successful_language_and_can_retry_only_missing
         if calls == ["hi", "en"]:
             raise GeminiError("English writer temporarily unavailable")
         return [Segment("hook", f"Generated {lang} opening", "Title")]
-    monkeypatch.setattr(cli, "_build_segments", generate)
+    monkeypatch.setattr("reelfactory.scripting.service.build_segments", generate)
     html = client.post(WRITE, data={"lang": ["hi", "en"], "script": "ai"}).get_data(as_text=True)
     assert "English writer temporarily unavailable" in html
     assert rows(html)[1] == ["Generated hi opening"]
@@ -384,8 +394,8 @@ def test_failed_script_actions_keep_unfinished_scene_and_its_media(client, monke
     from reelfactory.gemini import GeminiError
     def unavailable(*args, **kwargs):
         raise GeminiError("Writer unavailable")
-    monkeypatch.setattr(cli, "_build_segments", unavailable)
-    monkeypatch.setattr(cli, "_build_segment_variants", unavailable)
+    monkeypatch.setattr("reelfactory.scripting.service.build_segments", unavailable)
+    monkeypatch.setattr("reelfactory.scripting.service.build_segment_variants", unavailable)
     data = editor_form(["Keep opening", ""], ["2.jpg", "3.jpg"], overlays=["Opening", "Unfinished scene title"])
     html = client.post(endpoint, data=data).get_data(as_text=True)
     assert rows(html)[1] == ["Keep opening", ""]
@@ -528,7 +538,7 @@ def test_deleting_preserves_unsaved_draft_instructions_and_images(client, monkey
     data = editor_form(["Unsaved opening", "", "Closing"], ["3.jpg", "2.jpg", "1.jpg"])
     data.update({"delete_pick": "hi:0", "steer": "Keep the opening", "save_name": "Next version",
                  "tts": "gemini", "voice_delivery": "Warm and relaxed"})
-    monkeypatch.setattr(cli, "_build_segments", lambda *a, **k: pytest.fail("Deletion must not generate a script"))
+    monkeypatch.setattr("reelfactory.scripting.service.build_segments", lambda *a, **k: pytest.fail("Deletion must not generate a script"))
     html = client.post(DELETE_SAVED, data=data).get_data(as_text=True)
     assert rows(html)[1] == ["Unsaved opening", "", "Closing"]
     assert selected_photos(html) == ["3.jpg", "2.jpg", "1.jpg"]
@@ -705,8 +715,7 @@ def test_a_broken_product_is_reported_not_crashed(client, project):
 def test_a_failed_rewrite_keeps_the_draft_on_screen(client, monkeypatch):
     _r, vos, _o, photos = rows(write_script(client))
 
-    import reelfactory.cli as rf_cli
-    monkeypatch.setattr(rf_cli, "_build_segments",
+    monkeypatch.setattr("reelfactory.scripting.service.build_segments",
                         lambda *a, **k: (_ for _ in ()).throw(ValueError("writer exploded")))
 
     html = client.post(WRITE, data=editor_form(vos, photos)).get_data(as_text=True)
