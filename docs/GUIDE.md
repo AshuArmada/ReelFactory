@@ -536,13 +536,16 @@ failure to write this file does not fail the render.
 ## 4. Context: hardest problems, past breakages and ownership
 
 **What was the hardest thing to get right in the videos?**
-Aligning per-line speech durations, crossfade transitions, beat snaps, 2× `zoompan` smoothness, broadcast (`tv`) colour range, faint grain against gradient banding, and Devanagari `libass` shaping so rendered reels stay crisp and in sync (`pipeline/render.py`, `pipeline/subtitles.py`). Alongside FFmpeg, bounding multi-step AI script retries and Hindi editing without inventing ungrounded prices/numbers required deterministic plans, `domain/fact_check.py`, and single-shot repair (`workflows/script_graph.py`).
+Keeping every photo, subtitle, background beat, and Hindi voiceover timed smoothly together—without jerky zooms, washed-out colours, or broken Hindi lettering—took careful tuning.
+On the writing side, the trickiest part was stopping AI models from inventing fake prices or discounts while keeping each line short enough for fast reels.
 
-**What broke, and how was it fixed?**
-Review and integration testing caught several concrete bugs: full-range JPEGs washing out and presets missing CRFs (fixed with paired CRF tables + `out_range=tv`), Windows desktop crashing on `favicon.svg` and relative PyInstaller `--add-data` paths (fixed with `favicon.ico` + `$Root`-anchored bundler paths + optional AI exclusions), Growth's numeric check reading `"claims"` instead of `fact_check`'s `"issues"` (fixed to read `"issues"`), interrupted `workflows/script_runs.py` tasks staying stuck as `"running"` while holding `file_lock` across model calls (fixed with startup recovery + narrow locking), short `.env` keys redacting numbers in prices (minimum secret length), API connection tests ignoring custom base URLs/key aliases, and `beforeunload` false-prompting on script rewrites.
+**What broke, and how did you fix it?**
+Real testing caught washed-out photo colours, a Windows desktop crash on startup from an unsupported icon format, false "unsaved changes" popups when rewriting scripts, and background runs staying stuck after an app restart.
+We fixed those with consistent colour/quality settings and Windows icon bundling, cleaned up the form-dirty checks, added startup recovery, tightened secret masking so real prices stay visible, and fixed bugs where fake-number checks or API tests missed their targets.
 
-**What did the owner decide vs. what did the AI agents build?**
-You (the owner) set every product and policy boundary: choosing local PyWebView desktop + browser modes, retaining the local Ollama model setup, keeping `brand.yaml` out of git, gating Langfuse to metadata-only opt-in, restricting claim auto-repair to fresh AI text only, keeping `langgraph` out of `requirements.txt`/desktop builds, and prioritizing single-line rewrites (`#13`) and this guide. The AI agents (`Antigravity`, `Claude`, `Codex`) audited the codebase, designed the layered architecture, split the modules into dependency-checked subpackages with silent compatibility shims, implemented `LLMClient`, telemetry/Langfuse, Script Graph A/B, and `#13`, caught blockers via blind review, and updated the diagrams and docs.
+**What did the owner decide, and what did the AI agents do?**
+You set every product, privacy, and cost boundary: keeping the app local (desktop window and browser), keeping local models, keeping brand info out of Git, limiting telemetry to opt-in metadata, only auto-fixing numbers in newly generated AI scripts, and prioritizing single-line rewrites (`#13`) and this guide.
+The AI agents (`Antigravity`, `Claude`, `Codex`) audited the codebase, split it into clean layered modules, built the script workflows, single-line rewrites, and tracking hooks, caught bugs through code reviews, and wrote the diagrams and docs.
 
 ---
 
