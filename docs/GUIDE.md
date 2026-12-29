@@ -16,6 +16,7 @@ installation and day-to-day use, start with the [README](../README.md).
 1. [System overview](#1-system-overview)
 2. [Layers and module map](#2-layers-and-module-map)
 3. [Configuration, secrets and data contracts](#3-configuration-secrets-and-data-contracts)
+4. [Context: hardest problems, past breakages and ownership](#4-context-hardest-problems-past-breakages-and-ownership)
 
 Paths in this guide are relative to the repository root. A path such as
 `pipeline/build.py` is short for `reelfactory/pipeline/build.py`.
@@ -529,6 +530,19 @@ An abridged `.claims.json`:
 It never contains voice, model, URL or key settings. Growth reads `creative` to
 compare looks and writers, and `trace_id` to link results to telemetry. A
 failure to write this file does not fail the render.
+
+---
+
+## 4. Context: hardest problems, past breakages and ownership
+
+**What was the hardest thing to get right in the videos?**
+Aligning per-line speech durations, crossfade transitions, beat snaps, 2× `zoompan` smoothness, broadcast (`tv`) colour range, faint grain against gradient banding, and Devanagari `libass` shaping so rendered reels stay crisp and in sync (`pipeline/render.py`, `pipeline/subtitles.py`). Alongside FFmpeg, bounding multi-step AI script retries and Hindi editing without inventing ungrounded prices/numbers required deterministic plans, `domain/fact_check.py`, and single-shot repair (`workflows/script_graph.py`).
+
+**What broke, and how was it fixed?**
+Review and integration testing caught several concrete bugs: full-range JPEGs washing out and presets missing CRFs (fixed with paired CRF tables + `out_range=tv`), Windows desktop crashing on `favicon.svg` and relative PyInstaller `--add-data` paths (fixed with `favicon.ico` + `$Root`-anchored bundler paths + optional AI exclusions), Growth's numeric check reading `"claims"` instead of `fact_check`'s `"issues"` (fixed to read `"issues"`), interrupted `workflows/script_runs.py` tasks staying stuck as `"running"` while holding `file_lock` across model calls (fixed with startup recovery + narrow locking), short `.env` keys redacting numbers in prices (minimum secret length), API connection tests ignoring custom base URLs/key aliases, and `beforeunload` false-prompting on script rewrites.
+
+**What did the owner decide vs. what did the AI agents build?**
+You (the owner) set every product and policy boundary: choosing local PyWebView desktop + browser modes, retaining the local Ollama model setup, keeping `brand.yaml` out of git, gating Langfuse to metadata-only opt-in, restricting claim auto-repair to fresh AI text only, keeping `langgraph` out of `requirements.txt`/desktop builds, and prioritizing single-line rewrites (`#13`) and this guide. The AI agents (`Antigravity`, `Claude`, `Codex`) audited the codebase, designed the layered architecture, split the modules into dependency-checked subpackages with silent compatibility shims, implemented `LLMClient`, telemetry/Langfuse, Script Graph A/B, and `#13`, caught blockers via blind review, and updated the diagrams and docs.
 
 ---
 
