@@ -253,7 +253,12 @@ disables LangSmith tracing and leaves retries and telemetry to the clients.
 With SQLiteSaver available and the same flag, `script_runs.py` serializes
 web drafts per workspace. Each draft pauses at `/script-runs/<id>` after
 fact repair. Only the review graph persists to `workflows/checkpoints.sqlite3`.
-Reopening a paused review never calls the writer. Product deletion clears its
+Reopening a paused review never calls the writer. The model call runs without
+the workspace file lock or a database connection, so approvals and product
+deletion never wait for it. A running draft names a lease file that its worker
+keeps OS-locked. At startup and on review reads, a running draft whose lease is
+unlocked is marked failed. Finished drafts in that batch can still be approved.
+A corrupt checkpoint database is logged and never stops the app. Product deletion clears its
 threads. Startup and review activity prune runs older than 14 days.
 Build and queue always take posted words, even if review metadata expired.
 
@@ -562,8 +567,10 @@ and unit claims. Live runs require `REELFACTORY_LIVE_EVALS=1` and
 suggests angles from research results (`search -> merge -> draft -> critique ->
 revise_angles` at most once), sanitizing untrusted excerpts inside
 `<UNTRUSTED_SOURCES>` with zero model tools, running deterministic
-claim/index/injection critique first, saving briefs idempotently per `run_id`,
-and never calling `growth.submit`/`sync`/`cancel`.
+claim/index/injection critique first, keeping the first angles when a revision
+fails, saving briefs idempotently per `run_id`,
+and never calling `growth.submit`/`sync`/`cancel`. The page suggests offline by
+default. The user can choose Gemini, a local model or Inception.
 
 ### API settings (`web/api_settings.py`)
 

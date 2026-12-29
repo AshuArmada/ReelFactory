@@ -1,12 +1,21 @@
 """Unit tests for desktop path isolation, embedded server, and PyWebView wrapper."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
+from types import SimpleNamespace
 import urllib.request
+from unittest.mock import MagicMock
+
+import pytest
 
 from conftest import form
 from reelfactory import cli, desktop, gemini, local_llm, paths, stock, templates
+from reelfactory.web import app as web_app
 from reelfactory.web.app import create_app
 
 
@@ -122,3 +131,89 @@ def test_cli_desktop_subcommand_forwards_workspace_flags(monkeypatch, tmp_path):
     assert rc == 0
     assert captured["workspace"] == str(tmp_path)
     assert captured["debug"] is True
+
+
+@pytest.mark.parametrize("has_ico", [True, False], ids=["ico", "svg-only"])
+def test_windows_launch_uses_ico_or_omits_icon(monkeypatch, tmp_path, has_ico):
+    bundle = tmp_path / "bundle"
+    static_dir = bundle / "reelfactory" / "web" / "static"
+    static_dir.mkdir(parents=True)
+    source_assets = paths.bundle_root() / "reelfactory" / "web" / "static"
+    shutil.copyfile(source_assets / "favicon.svg", static_dir / "favicon.svg")
+    ico = static_dir / "favicon.ico"
+    if has_ico:
+        shutil.copyfile(source_assets / ico.name, ico)
+
+    webview = MagicMock()
+    embedded = MagicMock(url="http://127.0.0.1:51234/")
+    monkeypatch.setitem(sys.modules, "webview", webview)
+    monkeypatch.setattr(desktop, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(paths, "bundle_root", lambda: bundle)
+    monkeypatch.setattr(paths, "activate_workspace", lambda workspace: None)
+    monkeypatch.setattr(web_app, "create_app", lambda **kwargs: SimpleNamespace(config={}))
+    monkeypatch.setattr(desktop, "start_embedded_server", lambda *args, **kwargs: embedded)
+    monkeypatch.setattr("reelfactory.observability.langfuse_sink.flush", lambda: None)
+
+    assert desktop.launch(workspace=tmp_path / "workspace", debug=True) == 0
+    if has_ico:
+        webview.start.assert_called_once_with(debug=True, icon=str(ico))
+    else:
+        webview.start.assert_called_once_with(debug=True)
+    embedded.shutdown.assert_called_once_with()
+
+
+def test_windows_packaging_arguments(tmp_path):
+    powershell = shutil.which("powershell.exe")
+    if powershell is None:
+        pytest.skip("Requires Windows PowerShell")
+
+    root = tmp_path / "test bundle"
+    scripts = root / "scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "build_desktop_exe.ps1"
+    shutil.copyfile(Path(__file__).resolve().parents[1] / "scripts" / script.name, script)
+    driver = tmp_path / "check-build.ps1"
+    driver.write_text(
+        r"""
+$ErrorActionPreference = 'Stop'
+$env:PATH = ''
+$BuildScript = Join-Path $PSScriptRoot 'test bundle\scripts\build_desktop_exe.ps1'
+$ParseErrors = $null
+[System.Management.Automation.Language.Parser]::ParseFile($BuildScript, [ref]$null, [ref]$ParseErrors) | Out-Null
+if ($ParseErrors) { throw ($ParseErrors | Out-String) }
+
+$PythonCalls = [System.Collections.Generic.List[object]]::new()
+function python {
+    $PythonCalls.Add($args)
+    $global:LASTEXITCODE = 0
+    if ($args[0] -eq '-c') { $global:LASTEXITCODE = 1 }
+}
+
+& $BuildScript
+ConvertTo-Json -InputObject $PythonCalls -Depth 4 |
+    Set-Content (Join-Path $PSScriptRoot 'python-calls.json') -Encoding UTF8
+""",
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(driver)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    probe, install, build = json.loads((tmp_path / "python-calls.json").read_text(encoding="utf-8-sig"))
+    assert probe[0] == "-c"
+    assert "find_spec('PyInstaller')" in probe[1]
+    assert install == ["-m", "pip", "install", "pyinstaller"]
+    assert build[:2] == ["-m", "PyInstaller"]
+    assert build[build.index("--specpath") + 1] == "build"
+
+    data = [build[i + 1] for i, flag in enumerate(build) if flag == "--add-data"]
+    assert data == [
+        f"{root / 'reelfactory' / 'web' / 'templates'};reelfactory\\web\\templates",
+        f"{root / 'reelfactory' / 'web' / 'static'};reelfactory\\web\\static",
+        f"{root / 'templates'};templates",
+        f"{root / 'brand.example.yaml'};.",
+    ]
+    exclusions = {build[i + 1] for i, flag in enumerate(build) if flag == "--exclude-module"}
+    assert {"langchain", "langchain_core", "langgraph", "langsmith", "langfuse", "opentelemetry"} <= exclusions

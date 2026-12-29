@@ -346,4 +346,3 @@ def register(app, ctx):
             "build.html", **ctx._build_page_ctx(slug, request.form), **state,
             just_deleted=deleted, delete_failed=failed,
         )
-

@@ -74,7 +74,7 @@ def create_app(brand_path: Path, products_root: Path, out_root: Path) -> Flask:
             app.secret_key = secrets.token_hex(32)
     app.config["PRODUCTS_ROOT"] = products_root
     reviews = script_runs.ScriptRuns(brand_path.parent)
-    reviews.cleanup_expired()
+    reviews.startup()
     configure_diagnostics(app, brand_path.parent)
     from .security import configure as configure_security
     configure_security(app)

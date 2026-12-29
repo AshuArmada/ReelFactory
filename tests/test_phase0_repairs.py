@@ -1,6 +1,7 @@
 """Regression tests for Phase 0 fixes: desktop JS, provider tests, batch queue, offline growth accounts."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -100,12 +101,14 @@ def test_growth_offline_draft_uses_newest_cached_accounts_snapshot(client, proje
 
     monkeypatch.setattr("reelfactory.web.growth.Postiz.accounts", lambda self: (_ for _ in ()).throw(OSError("offline")))
 
+    offset = timezone(timedelta(hours=5, minutes=30))
+    local_time = (datetime.now(timezone.utc) + timedelta(days=2)).astimezone(offset).strftime("%Y-%m-%dT%H:%M")
     res = client.post("/growth/posts", data={
         "video": "test-rack/reel.mp4",
         "account_id": "acc-new",
         "title": "Shelf video",
         "caption": "Buy today",
-        "local_time": "2026-12-27T18:00",
+        "local_time": local_time,
         "display_offset": "+05:30",
     })
     assert res.status_code == 302

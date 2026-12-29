@@ -8,21 +8,22 @@ $Root = Split-Path -Parent $PSScriptRoot
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) { $Python = "python" }
 
-& $Python -c "import PyInstaller" 2>$null
+& $Python -c "import importlib.util; raise SystemExit(0 if importlib.util.find_spec('PyInstaller') else 1)"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Installing PyInstaller into environment..."
     & $Python -m pip install pyinstaller
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
 Push-Location $Root
 try {
     $AddData = @(
-        "reelfactory\web\templates;reelfactory\web\templates",
-        "reelfactory\web\static;reelfactory\web\static",
-        "templates;templates",
-        "brand.example.yaml;."
+        "$Root\reelfactory\web\templates;reelfactory\web\templates",
+        "$Root\reelfactory\web\static;reelfactory\web\static",
+        "$Root\templates;templates",
+        "$Root\brand.example.yaml;."
     )
-    $Args = @(
+    $BuildArgs = @(
         "-m", "PyInstaller",
         "--noconfirm",
         "--clean",
@@ -30,14 +31,20 @@ try {
         "--specpath", "build",
         "--name", "ReelFactory",
         "--hidden-import", "webview.platforms.edgechromium",
-        "--collect-submodules", "reelfactory"
+        "--collect-submodules", "reelfactory",
+        "--exclude-module", "langchain",
+        "--exclude-module", "langchain_core",
+        "--exclude-module", "langgraph",
+        "--exclude-module", "langsmith",
+        "--exclude-module", "langfuse",
+        "--exclude-module", "opentelemetry"
     )
     foreach ($entry in $AddData) {
-        $Args += @("--add-data", $entry)
+        $BuildArgs += @("--add-data", $entry)
     }
-    $Args += "reelfactory\__main__.py"
+    $BuildArgs += "reelfactory\__main__.py"
 
-    & $Python @Args
+    & $Python @BuildArgs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     $DistBin = Join-Path $Root "dist\ReelFactory\bin"

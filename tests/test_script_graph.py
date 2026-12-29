@@ -318,3 +318,164 @@ def test_web_without_flag_uses_synchronous_writer(reviews, client, monkeypatch):
     response = client.post("/products/test-rack/script", data={"lang": "en"})
     assert response.status_code == 200 and b'name="seg_vo_en"' in response.data
     assert not reviews.path.exists()
+
+
+def test_checkpoint_database_upgrade(reviews):
+    import sqlite3
+    reviews.path.parent.mkdir(parents=True)
+    with sqlite3.connect(reviews.path) as db:
+        db.execute("""CREATE TABLE script_runs (
+            id TEXT PRIMARY KEY, batch TEXT, slug TEXT, lang TEXT, variant INTEGER,
+            thread TEXT UNIQUE, created REAL, status TEXT, settings TEXT, photos TEXT)""")
+        import time
+        for idx, status in enumerate(("running", "needs_review")):
+            db.execute("INSERT INTO script_runs VALUES (?,?,?,?,?,?,?,?,?,?)",
+                       (str(idx) * 32, "0" * 32, "test-rack", "en", idx, str(idx), time.time(), status, "{}", "[]"))
+    db.close()
+    reviews.startup()
+    with reviews.connection() as db:
+        rows = db.execute("SELECT status, error FROM script_runs ORDER BY id").fetchall()
+    assert rows[0]["status"] == "failed" and "restarted" in rows[0]["error"]
+    assert tuple(rows[1]) == ("needs_review", None)
+
+
+def interrupt_run(reviews, key):
+    """Leave a row exactly as a killed process does: running, its lease unlocked."""
+    lease = "f" * 32
+    (reviews.path.parent / f".script-worker-{lease}.lock").write_bytes(b"0")
+    with reviews.connection() as db:
+        db.execute("UPDATE script_runs SET status='running', lease=? WHERE id=?", (lease, key))
+    return lease
+
+
+def restart(project):
+    from conftest import CSRFClient
+    from reelfactory.web.app import create_app
+    app = create_app(project / "brand.yaml", project / "products", project / "out")
+    app.config.update(TESTING=True)
+    app.test_client_class = CSRFClient
+    return app.test_client()
+
+
+def test_restart_recovers_interrupted_batch_and_finished_drafts_can_be_approved(reviews, project, client):
+    response = client.post("/products/test-rack/script/variants",
+                           data={"lang": "en", "seg_vo_en": "My posted words", "seg_photo_en": "1.jpg"})
+    batch, _ = wait_review(client, response)
+    keys = [row["id"] for row in reviews.group(batch)]
+    lease = interrupt_run(reviews, keys[1])
+    client = restart(project)
+    with reviews.connection() as db:
+        assert [r["status"] for r in db.execute("SELECT status FROM script_runs ORDER BY rowid")] == [
+            "needs_review", "failed", "needs_review"]
+    assert not (reviews.path.parent / f".script-worker-{lease}.lock").exists()
+    page = client.get(response.location)
+    assert "Refresh" not in page.headers
+    assert b"closed or restarted" in page.data and b"Some drafts were not finished" in page.data
+    assert b"Return to my previous draft" in page.data and b"My posted words" in page.data
+    assert b"Approve and continue" in page.data
+    picked = client.post("/products/test-rack/script/pick", data={
+        "review_batch": batch, "lang": "en", "pick_en": "2", "ver2_seg_vo_en": "Chosen words", "ver2_seg_photo_en": "1.jpg"})
+    assert picked.status_code == 200 and f'name="run_id_en" value="{keys[2]}"'.encode() in picked.data
+    assert [row["status"] for row in reviews.group(batch)] == ["discarded", "failed", "approved"]
+
+
+def test_writer_failure_in_one_language_does_not_block_the_other(reviews, client, monkeypatch):
+    from reelfactory.script import Segment
+    from reelfactory.scripting import service
+
+    def write_one(product, brand, lang, args):
+        if lang == "en":
+            raise RuntimeError("offline")
+        return [Segment("hook", "नई स्क्रिप्ट", "नया")]
+
+    monkeypatch.setattr(service, "build_segments", write_one)
+    batch, page = wait_review(client, client.post("/products/test-rack/script", data={"lang": ["hi", "en"]}))
+    assert b'data-status="failed"' in page.data and b"Check your writer settings" in page.data
+    picked = client.post("/products/test-rack/script/pick", data={
+        "review_batch": batch, "lang": "hi", "pick_hi": "0", "ver0_seg_vo_hi": "नई स्क्रिप्ट"})
+    assert picked.status_code == 200 and b'name="run_id_hi"' in picked.data
+    assert {row["lang"]: row["status"] for row in reviews.group(batch)} == {"hi": "approved", "en": "failed"}
+
+
+def test_slow_model_call_blocks_nothing(reviews, project, client, monkeypatch, photos):
+    import threading
+    import time
+    from conftest import PRODUCT, make_product
+    from reelfactory import script_runs
+    from reelfactory.script import Segment
+    from reelfactory.scripting import service
+    from reelfactory.storage import file_lock
+    make_product(project, "other-rack", PRODUCT, photos, 1)
+    ready, _ = wait_review(client, client.post("/products/test-rack/script", data={"lang": "en"}))
+    entered, release = threading.Event(), threading.Event()
+
+    def write_one(*args):
+        entered.set()
+        assert release.wait(30)
+        return [Segment("hook", "Late script", "Late")]
+
+    monkeypatch.setattr(service, "build_segments", write_one)
+    slow = client.post("/products/test-rack/script", data={
+        "lang": "en", "seg_vo_en": "My posted words", "seg_photo_en": "1.jpg"})
+    results = {}
+
+    def others():
+        with file_lock(reviews.path):
+            results["lock"] = True
+        # A second app on the same workspace must not take the live draft.
+        script_runs.ScriptRuns(project).startup()
+        other = restart(project)
+        results["running"] = other.get(slow.location)
+        results["pick"] = other.post("/products/test-rack/script/pick", data={
+            "review_batch": ready, "lang": "en", "pick_en": "0", "ver0_seg_vo_en": "Ready words"})
+        results["delete"] = other.post("/products/other-rack/delete", data={"confirm_slug": "other-rack"})
+        results["delete_active"] = other.post("/products/test-rack/delete", data={"confirm_slug": "test-rack"})
+
+    try:
+        assert entered.wait(10)
+        thread = threading.Thread(target=others, daemon=True)
+        thread.start()
+        thread.join(20)
+        assert not thread.is_alive(), f"Blocked by the model call after {list(results)}"
+    finally:
+        release.set()
+    page = results["running"].data
+    assert b'data-status="running"' in page
+    assert b"Return to my previous draft" in page and b"My posted words" in page
+    assert b'name="run_id_en"' in results["pick"].data
+    assert results["delete"].status_code in (302, 303) and results["delete_active"].status_code in (302, 303)
+    assert not (project / "products" / "other-rack").exists()
+    # The draft of the deleted product finishes without bringing its text back.
+    for _ in range(200):
+        if reviews.path.resolve() not in script_runs._workers:
+            break
+        time.sleep(.05)
+    else:
+        pytest.fail("Worker did not stop")
+    assert_empty(reviews)
+    assert not list(reviews.path.parent.glob(".script-worker-*"))
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_corrupt_checkpoint_database_does_not_stop_the_app(reviews, project, monkeypatch, enabled):
+    reviews.path.parent.mkdir(parents=True, exist_ok=True)
+    corrupt = b"This is not a SQLite database. " * 200
+    reviews.path.write_bytes(corrupt)
+    if not enabled:
+        monkeypatch.delenv("REELFACTORY_SCRIPT_GRAPH")
+    client = restart(project)
+    assert client.get("/").status_code == 200
+    assert client.get("/products/test-rack/build").status_code == 200
+    assert client.get("/script-runs/" + "a" * 32).status_code == 404
+    written = client.post("/products/test-rack/script", data={
+        "lang": "en", "seg_vo_en": "My posted words", "seg_photo_en": "1.jpg"})
+    assert written.status_code == 200
+    if enabled:
+        assert b"could not be opened" in written.data and b"My posted words" in written.data
+        picked = client.post("/products/test-rack/script/pick", data={
+            "review_batch": "a" * 32, "lang": "en", "pick_en": "0", "ver0_seg_vo_en": "Picked words"})
+        assert picked.status_code == 200 and b"Picked words" in picked.data
+        assert b"could not be opened" in picked.data
+    assert client.post("/products/test-rack/delete", data={"confirm_slug": "test-rack"}).status_code in (302, 303)
+    assert not (project / "products" / "test-rack").exists()
+    assert reviews.path.read_bytes() == corrupt

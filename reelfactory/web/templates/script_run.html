@@ -9,6 +9,9 @@
     <a class="button" href="{{ url_for('script_run', key=batch) }}">Refresh progress</a>
   {% elif choices %}
     <p>Select at least one draft per language. Edit the spoken lines and on-screen text before continuing.</p>
+    {% if runs|selectattr('status', 'equalto', 'failed')|list %}
+      <p class="notice warn">Some drafts were not finished. You can still approve the ones below that are ready.</p>
+    {% endif %}
   {% endif %}
   <form method="post" action="{{ url_for('script_pick', slug=slug) }}">
     <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
@@ -24,7 +27,7 @@
         <h2>{{ 'Hindi' if run.lang == 'hi' else 'English' }} &middot; Version {{ run.variant + 1 }}</h2>
         <p class="hint">{{ run.status|replace('_', ' ')|capitalize }}</p>
         {% if run.status == 'failed' %}
-          <p role="alert">The writer could not finish this draft. Check your writer settings and try again.</p>
+          <p role="alert">{{ run.error or 'The writer could not finish this draft. Check your writer settings and try again.' }}</p>
         {% endif %}
         {% if run.notice %}<p class="notice warn">{{ run.notice }}</p>{% endif %}
         {% for issue in run.fact_issues %}
@@ -63,7 +66,7 @@
       <a class="button" href="{{ url_for('build_form', slug=slug) }}">Back to product</a>
     </div>
   </form>
-  {% if restore and not running %}
+  {% if restore %}
     <form method="post" action="{{ url_for('script_pick', slug=slug) }}" class="mt-4">
       <input type="hidden" name="_csrf_token" value="{{ request_token() }}">
       {% for lang in restore %}
