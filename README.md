@@ -17,6 +17,8 @@ then open `http://127.0.0.1:5000`.
 For the code structure, data storage, and end-to-end flow, see
 [Architecture and how it works](#architecture-and-how-it-works).
 For a screen-by-screen guide, see the [Visual walkthrough](#visual-walkthrough).
+For a complete developer guide (layers, workflows, routes and runbook), see
+[docs/GUIDE.md](docs/GUIDE.md).
 
 Architecture diagrams: [HLD](#hld-system-boundaries-and-services) ·
 [LLD modules](#lld-module-connections) · [Data model](#lld-core-data-contracts) ·
