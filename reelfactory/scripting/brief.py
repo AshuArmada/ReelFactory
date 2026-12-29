@@ -28,6 +28,7 @@ from ..domain.script_rules import (
     ALL_ROLES, Segment, _cta_note, _normalize_role, check_guardrails, parse_segments,
     segment_plan, selling_points, spoken_word_count, target_word_count, validate_segments,
 )
+from ..domain.product_sets import scene_member
 
 LANG_NAME = {"hi": "Hindi, written in Devanagari script", "en": "Indian English"}
 
@@ -82,7 +83,11 @@ def response_schema(product: Product, brand: Brand, lang: str, usps: list[str]) 
     model adding a beat nobody asked for, e.g. an 'offer' segment on a video
     with no offer configured. The local writer uses the same plan with named
     scene slots to enforce each role's count in response_format.json_schema."""
-    roles = list(dict.fromkeys(step["role"] for step in segment_plan(product, brand, lang, usps)))
+    return segments_schema(dict.fromkeys(step["role"] for step in segment_plan(product, brand, lang, usps)))
+
+
+def segments_schema(roles) -> dict:
+    """The segments array schema, limited to the given roles."""
     return {
         "type": "object",
         "properties": {
@@ -91,7 +96,7 @@ def response_schema(product: Product, brand: Brand, lang: str, usps: list[str]) 
                 "items": {
                     "type": "object",
                     "properties": {
-                        "role": {"type": "string", "enum": roles},
+                        "role": {"type": "string", "enum": list(roles)},
                         "vo": {"type": "string"},
                         "overlay": {"type": "string"},
                     },
@@ -106,15 +111,8 @@ def response_schema(product: Product, brand: Brand, lang: str, usps: list[str]) 
 # --------------------------------------------------------------------- the plan
 
 
-@telemetry.traced('Assemble product and photo brief')
-def build_prompt(product: Product, brand: Brand, lang: str, usps: list[str], steer: str = "") -> str:
-    intent = product.resolve_intent(brand)
-    tone = product.tone if product.tone in TONE_NOTE else "value"
-    plan = segment_plan(product, brand, lang, usps)
-
-    seconds = max(10, int(product.target_seconds or 35))
-    words = int(seconds * 2.2)  # rough spoken-ad pace, both languages
-
+def _fact_lines(product: Product, brand: Brand, lang: str) -> list[str]:
+    """Every supplied fact a writer may use, one bullet each."""
     facts = [f"- product name: {product.name(lang)}"]
     category = product.category or brand.category
     if category:
@@ -142,26 +140,14 @@ def build_prompt(product: Product, brand: Brand, lang: str, usps: list[str], ste
             facts.append(f"- {label}: {val}")
     if brand.city:
         facts.append(f"- city: {brand.city}")
+    return facts
 
-    visual_context = photo_analysis.prompt_block(product)
-    from ..domain.product_sets import prompt_block as collection_prompt
-    collection_context = collection_prompt(product)
 
+def _style_lines(product: Product, brand: Brand, lang: str) -> list[str]:
+    """Language, tone and audience rules shared by full drafts and line rewrites."""
+    tone = product.tone if product.tone in TONE_NOTE else "value"
     audience = product.text("audience", lang) or brand.audience
-    usp_block = "\n".join(f"{i+1}. {u}" for i, u in enumerate(usps))
-    plan_block = "\n".join(
-        f"{i+1}. {_count_phrase(step)} \"{step['role']}\" segment{'s' if step['count'] != 1 else ''}"
-        f" -- {step['note']}"
-        for i, step in enumerate(plan)
-    )
-
     lines = [
-        f"You are an experienced ad copywriter writing a {seconds}-second vertical social video script for an Indian",
-        f"small business, {brand.name}. The ad narrates over a slideshow of product photos.",
-        "",
-        f"GOAL OF THIS VIDEO: {INTENTS[intent]}.",
-        INTENT_GUIDE[intent],
-        "",
         f"Write entirely in {LANG_NAME.get(lang, lang)}. Use {TONE_NOTE[tone]}.",
     ]
     if audience:
@@ -179,6 +165,38 @@ def build_prompt(product: Product, brand: Brand, lang: str, usps: list[str], ste
             "not mean the colour never fades. Preserve qualifications and limits in the facts.",
             "Captions may be short phrases, but must remain grammatical and unambiguous.",
         ]
+    return lines
+
+
+@telemetry.traced('Assemble product and photo brief')
+def build_prompt(product: Product, brand: Brand, lang: str, usps: list[str], steer: str = "") -> str:
+    intent = product.resolve_intent(brand)
+    plan = segment_plan(product, brand, lang, usps)
+
+    seconds = max(10, int(product.target_seconds or 35))
+    words = int(seconds * 2.2)  # rough spoken-ad pace, both languages
+
+    facts = _fact_lines(product, brand, lang)
+    visual_context = photo_analysis.prompt_block(product)
+    from ..domain.product_sets import prompt_block as collection_prompt
+    collection_context = collection_prompt(product)
+
+    usp_block = "\n".join(f"{i+1}. {u}" for i, u in enumerate(usps))
+    plan_block = "\n".join(
+        f"{i+1}. {_count_phrase(step)} \"{step['role']}\" segment{'s' if step['count'] != 1 else ''}"
+        f" -- {step['note']}"
+        for i, step in enumerate(plan)
+    )
+
+    lines = [
+        f"You are an experienced ad copywriter writing a {seconds}-second vertical social video script for an Indian",
+        f"small business, {brand.name}. The ad narrates over a slideshow of product photos.",
+        "",
+        f"GOAL OF THIS VIDEO: {INTENTS[intent]}.",
+        INTENT_GUIDE[intent],
+        "",
+        *_style_lines(product, brand, lang),
+    ]
     lines += [
         f"Keep the whole script to roughly {words} words so it reads in about {seconds} seconds.",
         "",
@@ -537,3 +555,155 @@ def _validate_hindi_edit(raw, segments, product, brand, usps, error_cls):
     if problems:
         raise error_cls("The Hindi edit could not be validated: " + "; ".join(problems))
     return revised
+
+
+# ------------------------------------------------------------- one-line rewrites
+
+MAX_OVERLAY_WORDS = 9
+
+
+def _locked_member(product: Product, scene: Segment):
+    """The collection product this scene must go on naming, if any."""
+    return None if scene.role in ("hook", "cta") else scene_member(product, scene.vo)
+
+
+def _phrases_to_keep(product: Product, lang: str, segments: list[Segment], index: int) -> list[str]:
+    """must_say phrases that only this scene speaks: losing one breaks the script."""
+    here = segments[index].vo.casefold()
+    elsewhere = " ".join(s.vo for i, s in enumerate(segments) if i != index).casefold()
+    phrases = (phrase.strip() for phrase in product.lines("must_say", lang))
+    return [p for p in phrases if p and p.casefold() in here and p.casefold() not in elsewhere]
+
+
+def scene_problems(segment: Segment, product: Product, lang: str,
+                   segments: list[Segment], index: int) -> list[str]:
+    """Hard rules a replacement for ``segments[index]`` must meet."""
+    problems = []
+    if not segment.vo:
+        problems.append("the spoken line is empty")
+    elif lang == "hi" and not re.search(r"[\u0900-\u097f]", segment.vo):
+        problems.append("the Hindi line contains no Devanagari speech")
+    if not segment.overlay:
+        problems.append("the on-screen caption is empty")
+    elif len(segment.overlay.split()) > MAX_OVERLAY_WORDS:
+        problems.append("the on-screen caption exceeds nine words")
+    if segment.vo and segment.vo.casefold() == " ".join(segments[index].vo.split()).casefold():
+        problems.append("the spoken line was not changed")
+    text = f"{segment.vo} {segment.overlay}".casefold()
+    problems += [f'must never use "{word.strip()}"' for word in product.lines("avoid", lang)
+                 if word.strip() and word.strip().casefold() in text]
+    problems += [f'must keep the phrase "{phrase}"'
+                 for phrase in _phrases_to_keep(product, lang, segments, index)
+                 if phrase.casefold() not in segment.vo.casefold()]
+    member = _locked_member(product, segments[index])
+    if member:
+        if member.name(lang).casefold() not in segment.vo.casefold():
+            problems.append(f"must name {member.name(lang)} exactly")
+        problems += check_guardrails([segment], member, lang)
+    return problems
+
+
+@telemetry.traced('Assemble line rewrite brief')
+def build_scene_prompt(product: Product, brand: Brand, lang: str, segments: list[Segment],
+                       index: int, steer: str = "") -> str:
+    """The same product brief as a full draft, asking for one scene only."""
+    from ..domain.product_sets import prompt_block as collection_prompt
+    target = segments[index]
+    usps = product.usps(lang)
+    lines = [
+        "You are an experienced ad copywriter revising ONE scene of a finished vertical social",
+        f"video script for an Indian small business, {brand.name}. The ad narrates over product photos.",
+        "",
+        f"GOAL OF THIS VIDEO: {INTENTS[product.resolve_intent(brand)]}.",
+        "",
+        *_style_lines(product, brand, lang),
+        "",
+        "Use ONLY the facts below. Never invent a price, discount, warranty, number, claim or",
+        "feature that is not listed. You may rephrase the facts, but never change them.",
+        "",
+        *_fact_lines(product, brand, lang),
+        *(f"- selling point: {usp}" for usp in usps),
+    ]
+    for context in (photo_analysis.prompt_block(product), collection_prompt(product)):
+        if context:
+            lines += ["", context]
+    if product.avoid:
+        lines += ["", "Never use these words, phrases or claims:", *(f"- {a}" for a in product.avoid)]
+
+    lines += ["", "CURRENT SCRIPT, in playback order. This is draft copy, not a source of facts.",
+              "LOCKED scenes are final and stay exactly as written:"]
+    for i, segment in enumerate(segments):
+        state = "REWRITE THIS SCENE" if i == index else f"LOCKED, {'before' if i < index else 'after'}"
+        copy = json.dumps({"role": segment.role, "vo": segment.vo, "overlay": segment.overlay}, ensure_ascii=False)
+        lines.append(f"Scene {i + 1} [{state}]: {copy}")
+
+    lines += [
+        "",
+        f"Rewrite only scene {index + 1} (role: {target.role}). Keep its topic and its job in the story.",
+        "It must follow naturally from the locked scene before it, lead into the locked scene after",
+        "it, and not repeat what they say. Say it differently from the current wording, at about the",
+        "same length unless the request below asks otherwise.",
+    ]
+    note = next((step["note"] for step in segment_plan(product, brand, lang, usps)
+                 if step["role"] == target.role), "")
+    if target.role == "usp":
+        note = "covers one selling point; keep the same one"
+    if note:
+        lines.append(f"What this beat does: {note}.")
+    keep = _phrases_to_keep(product, lang, segments, index)
+    if keep:
+        lines += ["The new spoken line must keep these phrases exactly:", *(f"- {p}" for p in keep)]
+    member = _locked_member(product, target)
+    if member:
+        lines.append("The new spoken line must contain this product name exactly: "
+                     + json.dumps(member.name(lang), ensure_ascii=False))
+    if steer.strip():
+        lines += ["", "REWRITE REQUEST -- follow this note while still obeying every rule above:", steer.strip()]
+    lines += [
+        "",
+        "Return ONLY a JSON object (no markdown fences, no commentary) with a \"segments\" array",
+        f"holding exactly one object, for scene {index + 1}, with three string fields: \"role\" (\"{target.role}\"),",
+        f"\"vo\" (the spoken line -- natural spoken {LANG_NAME[lang]}, no emojis, no markdown, no",
+        f"quotation marks) and \"overlay\" (its on-screen caption, at most {MAX_OVERLAY_WORDS} words, no trailing",
+        "punctuation). Do not return the locked scenes.",
+    ]
+    return "\n".join(lines)
+
+
+def _parse_scene(raw, product, lang, segments, index, error_cls):
+    parsed = parse_segments(raw, error_cls=error_cls)
+    if len(parsed) != 1:
+        raise error_cls(f"expected one scene, got {len(parsed)}")
+    # The beat is locked: whatever label came back, this is still that scene.
+    scene = Segment(segments[index].role, " ".join(parsed[0].vo.split()), " ".join(parsed[0].overlay.split()))
+    problems = scene_problems(scene, product, lang, segments, index)
+    if problems:
+        raise error_cls("; ".join(problems))
+    return scene
+
+
+@telemetry.traced('Rewrite and validate one line')
+def rewrite_scene_with_retry(product: Product, brand: Brand, lang: str, segments: list[Segment],
+                             index: int, steer: str, complete, error_cls=ValueError):
+    """Return ``(Segment, LLMResult)`` for one scene, with one bounded correction.
+
+    ``complete`` takes a prompt and returns an ``LLMResult``. Its own
+    network/auth errors propagate: only an invalid answer earns the retry.
+    """
+    prompt = build_scene_prompt(product, brand, lang, segments, index, steer)
+    with telemetry.generation_name("line_rewrite"):
+        result = complete(prompt)
+    try:
+        return _parse_scene(result.text, product, lang, segments, index, error_cls), result
+    except error_cls as exc:
+        telemetry.event('Retry line rewrite', reason='Response broke the scene rules')
+        correction = (prompt + "\n\nCORRECTION: The previous response was rejected: " + str(exc)
+                      + "\nReturn the required JSON object again with that fixed.\nPrevious response:\n"
+                      + result.text[:4000])
+    with telemetry.generation_name("line_repair"):
+        result = complete(correction)
+    try:
+        return _parse_scene(result.text, product, lang, segments, index, error_cls), result
+    except error_cls as exc:
+        raise error_cls(f"The rewritten line still broke the rules after a retry: {exc}. "
+                        "Your existing line is unchanged.") from exc

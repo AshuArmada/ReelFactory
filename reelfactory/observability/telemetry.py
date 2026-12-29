@@ -74,6 +74,7 @@ def event(label, **details):
             recorder.details["attempts"] = recorder.details.get("attempts", 0) + 1
     if (trace_span := _trace.get()) and label in {
         "Retry script format", "Retry script instructions", "Retry Hindi edit", "Retry script facts",
+        "Retry line rewrite",
     }:
         trace_span.details["repairs_used"] = trace_span.details.get("repairs_used", 0) + 1
     _notify("event", label, details, span)

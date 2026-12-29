@@ -96,12 +96,24 @@
   </div>
 {% endmacro %}
 
-{% macro scene_actions() %}
+{% macro line_note(key, value='') %}
+  <details class="line-note" {% if value %}open{% endif %}>
+    <summary>Add a note for Rewrite line</summary>
+    <input type="text" name="rewrite_note_{{ key }}" value="{{ value }}" maxlength="500"
+           aria-label="What should change in this line" placeholder="e.g. shorter and warmer" data-guard-ignore>
+  </details>
+{% endmacro %}
+
+{% macro scene_actions(key, index=None) %}
   <div class="scene-actions">
     <button type="button" class="button small" data-edit-scene hidden>{{ icon("image", 16) }} Edit scene</button>
     {#  Hidden until build-rail.js runs: with JS off there is nothing to play
         the sample in, and a dead button is worse than none. #}
     <button type="button" class="button ghost small" data-listen-scene hidden aria-label="Listen to this line with the selected voice">{{ icon("play", 16) }} Listen</button>
+    {#  With JavaScript off this submits the page and lands back on the row;
+        build-rail.js turns it into an in-place request for this line only. #}
+    <button {% if index is not none %}type="submit" name="rewrite_scene" value="{{ key }}:{{ index }}" formaction="{{ url_for('script_rewrite_line', slug=slug) }}#scene-{{ key }}-{{ index }}" formnovalidate{% else %}type="button"{% endif %}
+            class="button ghost small" data-rewrite-line aria-label="Rewrite only this line">{{ icon("wand", 16) }} Rewrite line</button>
     <button type="button" class="button ghost small" data-move-scene="up" aria-label="Move scene earlier">↑</button>
     <button type="button" class="button ghost small" data-move-scene="down" aria-label="Move scene later">↓</button>
     <button type="button" class="button ghost small seg-remove" data-remove-row aria-label="Remove this line">{{ icon("trash", 16) }}</button>
@@ -110,13 +122,14 @@
 
 {% macro editable_rows(lang, segments, prefix='') %}
   {% set key = prefix ~ lang %}
+  {% set notes = line_form.getlist('rewrite_note_' ~ key) if line_form is defined else [] %}
           {% if segments.trace_id %}
           <input type="hidden" name="{{ prefix }}script_trace_id_{{ lang }}" value="{{ segments.trace_id }}">
           {% endif %}
           <nav class="scene-timeline" aria-label="{{ lang_names.get(lang, lang) }} scenes" hidden></nav>
           <ol class="segment-rows" data-lang="{{ key }}">
             {% for seg in segments %}
-              <li class="segment-row">
+              <li class="segment-row" id="scene-{{ key }}-{{ loop.index0 }}">
                 {{ photo_cell(lang, seg.photo, loop.index0, prefix) }}
                 <div class="seg-role">
                   <label class="visually-hidden" for="role-{{ key }}-{{ loop.index0 }}">Beat</label>
@@ -133,8 +146,12 @@
                   <label>On screen
                     <input type="text" name="{{ prefix }}seg_overlay_{{ lang }}" value="{{ seg.overlay }}">
                   </label>
+                  {{ line_note(key, notes[loop.index0]|default('')) }}
                 </div>
-                {{ scene_actions() }}
+                {{ scene_actions(key, loop.index0) }}
+                {% if line_result and line_result.key == key and line_result.index == loop.index0 %}
+                  <div class="line-status" role="status" {% if line_result.error %}data-state="error"{% endif %}>{{ line_result.error or 'Line rewritten. The other scenes are unchanged.' }}</div>
+                {% endif %}
               </li>
             {% endfor %}
           </ol>
@@ -157,8 +174,9 @@
                 <label>On screen
                   <input type="text" name="{{ prefix }}seg_overlay_{{ lang }}" value="">
                 </label>
+                {{ line_note(key) }}
               </div>
-              {{ scene_actions() }}
+              {{ scene_actions(key) }}
             </li>
           </template>
 
@@ -588,6 +606,7 @@
       data-tts-sample-url="{{ url_for('tts_sample', slug=slug) }}"
       data-fact-check-url="{{ url_for('script_fact_check', slug=slug) }}"
       data-product-slug="{{ slug }}"
+      data-rewrite-line-url="{{ url_for('script_rewrite_line', slug=slug) }}"
       data-hook-url="/products/{{ slug }}/script/hooks"
       data-ai-video-url="{{ url_for('ai_video.jobs', slug=slug) }}"
       data-ai-video-refresh-url="{{ url_for('ai_video.refresh', slug=slug, id='__JOB__') }}"
@@ -720,7 +739,7 @@
 
     <div id="script-step-body">
     {% if review_batch %}<input type="hidden" name="review_batch" value="{{ review_batch }}">{% endif %}
-    {% if run_fields is not defined and request.endpoint in ('build_run', 'build_queue', 'script_save', 'script_fact_check') %}
+    {% if run_fields is not defined and request.endpoint in ('build_run', 'build_queue', 'script_save', 'script_rewrite_line', 'script_fact_check') %}
       {% for name, value in request.form.items() if 'run_id_' in name and value|length == 32 %}
         <input type="hidden" name="{{ name }}" value="{{ value }}">
       {% endfor %}

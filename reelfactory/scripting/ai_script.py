@@ -42,3 +42,14 @@ def build(
     return ad_prompt.write_with_length_retry(
         product, brand, lang, usps, steer, call_model, error_cls=gemini.GeminiError,
     )
+
+
+def rewrite_scene(product, brand, lang, segments, index, model=DEFAULT_MODEL, api_key=None,
+                  backup_key=None, steer="", root: Path | None = None):
+    """Return one replacement scene and its completion, written by Gemini."""
+    client = gemini.GeminiClient(model, api_key, backup_key, root)
+    schema = ad_prompt.segments_schema([segments[index].role])
+    return ad_prompt.rewrite_scene_with_retry(
+        product, brand, lang, segments, index, steer,
+        lambda prompt: client.complete(LLMRequest(prompt, schema)), error_cls=gemini.GeminiError,
+    )

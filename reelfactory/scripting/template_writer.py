@@ -154,6 +154,29 @@ CTA_BY_ACTION = {
                         "en": "Comment below and we will get back to you."}),
 }
 
+# Second phrasings used only by "Rewrite line". They live outside the pools
+# above so adding one never changes what an existing product's draft says.
+REWRITE_FACT = {"hi": "यह भी जानिए: {value}।", "en": "Worth knowing: {value}."}
+REWRITE_ENDS = {"hi": "यह ऑफ़र {offer_ends} तक चलेगा।", "en": "This offer runs until {offer_ends}."}
+REWRITE_CTA = {
+    "call": {"hi": "बात करनी है? {phone} पर फ़ोन कीजिए।", "en": "Want to talk it through? Phone {phone}."},
+    "whatsapp": {"hi": "{whatsapp} पर हमें व्हाट्सएप भेजिए।", "en": "Send us a WhatsApp on {whatsapp}."},
+    "visit": {"hi": "ख़ुद आकर देखिए, पता है {address}।", "en": "Drop in and take a look, at {address}."},
+    "dm": {"hi": "हमें डीएम भेजिए, हम जवाब देंगे।", "en": "Have a question? Send us a DM."},
+    "order_online": {"hi": "{website} पर जाकर ऑर्डर कीजिए।", "en": "Go to {website} to place your order."},
+    "book": {"hi": "बुकिंग के लिए हमसे संपर्क कीजिए।", "en": "Get in touch to book your slot."},
+    "comment": {"hi": "अपना सवाल नीचे कमेंट में लिखिए।", "en": "Leave your question in the comments below."},
+}
+REWRITE_CTA_NO_PHONE = {"hi": "ऑर्डर के लिए हमें मैसेज भेजिए।", "en": "Send us a message to place your order."}
+REWRITE_RANGE_HOOK = {
+    "hi": ["{brand} पर क्या-क्या उपलब्ध है? आइए, हमारी रेंज देखें।", "आइए, {brand} की रेंज पर नज़र डालें।"],
+    "en": ["What can you find at {brand}? Let's explore the range.", "Come and explore the range at {brand}."],
+}
+REWRITE_MEMBER = {
+    "hi": ["हमारी रेंज में {name} भी है।", "अब देखिए {name}।", "{name} पर भी नज़र डालिए।"],
+    "en": ["Also in the range is {name}.", "Take a look at {name}.", "Then there is {name}."],
+}
+
 OVERLAY = {
     "hi": {
         "price": "सिर्फ़ {price}", "cta": "अभी ऑर्डर करें", "cta_phone": "{phone}",
@@ -249,16 +272,8 @@ def build(product: Product, brand: Brand, lang: str, variant: int = 0) -> list[S
             else:
                 lead = "Start with" if index == 0 else "Also in the range is"
                 introduction = f"{lead} {source.name(lang)}."
-            parts = [introduction, *source.usps(lang)[:1]]
-            if source.price and product.resolve_intent(brand) not in NO_PRICE_INTENTS:
-                parts.append(str(source.price))
-            if source.text("offer", lang) and product.resolve_intent(brand) not in NO_PRICE_INTENTS:
-                parts.append(source.text("offer", lang))
-            for phrase in source.lines("must_say", lang):
-                if phrase not in ". ".join(parts):
-                    parts.append(phrase)
-            spoken = " ".join(part if part.endswith((".", "।", "!", "?")) else part + "." for part in parts)
-            segments.append(Segment("usp", spoken, source.name(lang)))
+            segments.append(Segment("usp", _member_line(product, brand, source, lang, introduction),
+                                    source.name(lang)))
         cta, badge = _cta_line(product, brand, lang, _context(product, brand, lang), random.Random(0))
         return segments + [Segment("cta", cta, badge)]
 
@@ -323,6 +338,62 @@ def build(product: Product, brand: Brand, lang: str, variant: int = 0) -> list[S
     return segs
 
 
+def alternates(product: Product, brand: Brand, lang: str, segments: list[Segment], index: int) -> list[Segment]:
+    """Offline phrasings for one scene, in a fixed order, from the same facts.
+
+    The list may include the current wording; an empty one means the product
+    has no fact behind this beat.
+    """
+    scene = segments[index]
+    ctx = _context(product, brand, lang)
+    intent = product.resolve_intent(brand)
+    role, options = scene.role, []
+    if role == "hook":
+        if product.collection_members:
+            options = [(_fmt(line, ctx), brand.name) for line in REWRITE_RANGE_HOOK[lang]]
+        else:
+            tone = product.tone if product.tone in HOOKS[lang] else "value"
+            hooks = [_fmt(line, ctx) for line in (*_hook_pool(intent, tone, lang, ctx), *HOOKS[lang][tone])]
+            options = [(line, _shorten(line)) for line in hooks]
+    elif role == "reveal":
+        options = [(_fmt(line, ctx), product.name(lang)) for line in REVEALS[lang]]
+    elif role == "offer" and ctx["offer"]:
+        options = [(_fmt(line, ctx), ctx["offer"]) for line in OFFER[lang]]
+    elif role == "price" and product.price:
+        pool = (PRICE_DROP[lang] if product.old_price else []) + PRICE[lang]
+        options = [(_fmt(line, ctx), _fmt(OVERLAY[lang]["price"], ctx)) for line in pool]
+    elif role == "urgency" and ctx["offer_ends"]:
+        options = [(_fmt(line, ctx), _fmt(OVERLAY[lang]["ends"], ctx))
+                   for line in (URGENCY[lang]["ends"], REWRITE_ENDS[lang])]
+    elif role == "urgency" and ctx["urgency"]:
+        options = _fact_options(ctx["urgency"], lang)
+    elif role == "proof":
+        proof = _proof_line(product, lang)
+        options = [(proof, _shorten(proof)), *_fact_options(proof, lang)] if proof else []
+    elif role == "cta":
+        line, badge = _cta_line(product, brand, lang, ctx, random.Random(0))
+        entry = CTA_BY_ACTION.get(product.cta_action or "auto")
+        if entry and (entry[0] is None or ctx.get(entry[0])):
+            other = _fmt(REWRITE_CTA[product.cta_action][lang], ctx)
+            detail = product.text("cta_detail", lang)
+            pool = [line, f"{other} {detail}" if detail else other]
+        elif ctx["phone"]:
+            pool = [_fmt(text, ctx) for text in CTA[lang]]
+        else:
+            pool = [*CTA_NO_PHONE[lang], REWRITE_CTA_NO_PHONE[lang]]
+        options = [(text, badge) for text in pool]
+    elif product.collection_members:
+        from ..domain.product_sets import scene_member
+        if member := scene_member(product, scene.vo):
+            name = member.name(lang)
+            options = [(_member_line(product, brand, member, lang, line.replace("{name}", name)), name)
+                       for line in REWRITE_MEMBER[lang]]
+    else:
+        usp = _scene_usp(product, lang, segments, index)
+        options = [(_join(lead, usp), _shorten(usp)) for lead in USP_LEAD[lang]] if usp else []
+    return [Segment(role, vo, " ".join(overlay.split()[:9])) for vo, overlay in dict.fromkeys(options)]
+
+
 def caption(product: Product, brand: Brand, lang: str) -> str:
     """Facebook post caption with hashtags."""
     usps = product.usps(lang) or product.usps("en")
@@ -353,6 +424,37 @@ def caption(product: Product, brand: Brand, lang: str) -> str:
 
 
 # --------------------------------------------------------------------------- helpers
+
+
+def _member_line(product: Product, brand: Brand, source: Product, lang: str, introduction: str) -> str:
+    """What a collection says about one of its products after introducing it."""
+    parts = [introduction, *source.usps(lang)[:1]]
+    if source.price and product.resolve_intent(brand) not in NO_PRICE_INTENTS:
+        parts.append(str(source.price))
+    if source.text("offer", lang) and product.resolve_intent(brand) not in NO_PRICE_INTENTS:
+        parts.append(source.text("offer", lang))
+    for phrase in source.lines("must_say", lang):
+        if phrase not in ". ".join(parts):
+            parts.append(phrase)
+    return " ".join(part if part.endswith((".", "।", "!", "?")) else part + "." for part in parts)
+
+
+def _fact_options(fact: str, lang: str) -> list:
+    """An already written fact, spoken plainly and with a short lead-in."""
+    value = fact.strip(" ।.!?")
+    return [(line.replace("{value}", value), _shorten(value)) for line in (PROOF_GENERIC[lang], REWRITE_FACT[lang])]
+
+
+def _scene_usp(product: Product, lang: str, segments: list[Segment], index: int) -> str:
+    """The selling point a scene is about: the one it quotes, else (for a
+    ``usp`` beat) the one at the same position."""
+    usps = product.usps(lang)
+    spoken = segments[index].vo.casefold()
+    quoted = next((usp for usp in usps if usp.strip(" ।.!?").casefold() in spoken), "")
+    if quoted or segments[index].role != "usp":
+        return quoted
+    position = sum(s.role == "usp" for s in segments[:index])
+    return usps[position] if position < len(usps) else ""
 
 
 def _hook_pool(intent: str, tone: str, lang: str, ctx: dict) -> list:

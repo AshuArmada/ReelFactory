@@ -106,3 +106,16 @@ def build(
         product, brand, lang, usps, steer, call_model, error_cls=local_llm.LocalLLMError,
         edit_model=call_model,
     )
+
+
+def rewrite_scene(product, brand, lang, segments, index, model=DEFAULT_MODEL, base_url=None,
+                  api_key=None, steer="", root: Path | None = None):
+    """Return one replacement scene and its completion, written by a local model."""
+    client = local_llm.LocalLLMClient(model, base_url, api_key, root)
+    roles = [segments[index].role]
+    schema = _scene_schema(roles)
+    return ad_prompt.rewrite_scene_with_retry(
+        product, brand, lang, segments, index, steer,
+        lambda prompt: client.complete(LLMRequest(_scene_output_prompt(prompt, roles), schema)),
+        error_cls=local_llm.LocalLLMError,
+    )

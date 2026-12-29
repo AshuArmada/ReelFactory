@@ -491,6 +491,81 @@ def register(app, ctx):
         except (FileNotFoundError, ValueError, GeminiError, LocalLLMError, HostedScriptError) as exc:
             return {"ok": False, "error": str(exc)}, 400
 
+    @app.post("/products/<slug>/script/rewrite-line")
+    def script_rewrite_line(slug):
+        """Rewrite one scene and leave every other posted field alone.
+
+        JSON (build-rail.js) gets just the new line back. A plain form submit
+        re-renders the editor from the posted form with that one row replaced.
+        Nothing is written to disk either way."""
+        folder = h._safe_product_dir(ctx.products_root, slug)
+        if folder is None or not (folder / "product.yaml").is_file():
+            if request.is_json:
+                return {"ok": False, "error": "No such product."}, 404
+            return h._not_found_page("No such product.")
+
+        def rewrite(prod, brand, lang, segments, index, writer, note):
+            if len(note) > h.LINE_NOTE_MAX_CHARS:
+                raise ValueError(f"Keep the note under {h.LINE_NOTE_MAX_CHARS} characters.")
+            return scripting_service.rewrite_scene(
+                prod, brand, lang, segments, index,
+                WriterOptions(root=ctx.brand_path.parent, script=writer), steer=note)
+
+        failures = (OSError, ValueError, GeminiError, LocalLLMError, HostedScriptError)
+        if request.is_json:
+            data = request.get_json(silent=True)
+            try:
+                if not isinstance(data, dict):
+                    raise ValueError("Send the line to rewrite as JSON.")
+                note = data.get("steer") or ""
+                if not isinstance(note, str):
+                    raise ValueError("Write the note as text.")
+                index = data.get("scene_index")
+                done = rewrite(Product.load(folder), Brand.load(ctx.brand_path), data.get("lang"),
+                               h._json_segments(data.get("segments")), index,
+                               data.get("writer") or "template", note)
+            except failures as exc:
+                record_failure(exc)
+                return {"ok": False, "error": str(exc)}, 400
+            return {"ok": True, "index": index, "role": done.segment.role, "voice": done.segment.vo,
+                    "on_screen": done.segment.overlay, "fact_check": done.fact_check}
+
+        try:
+            prod, brand = Product.load(folder), Brand.load(ctx.brand_path)
+        except (OSError, ValueError) as exc:
+            return render_template("build.html", **ctx._build_page_ctx(slug, request.form), error=str(exc)), 400
+        restored, result, page_error = request.form.copy(), None, None
+        try:
+            prefix, lang, index = h._rewrite_line_target(request.form.get("rewrite_scene", ""))
+            segments, _photos = h._form_rows(request.form, lang, prefix=prefix, preserve_edits=True)
+            if not segments or index >= len(segments):
+                raise ValueError("That line is no longer in the script. Choose a line to rewrite.")
+        except ValueError as exc:
+            page_error = str(exc)
+        else:
+            key = prefix + lang
+            notes = request.form.getlist(f"rewrite_note_{key}")
+            result = {"key": key, "index": index}
+            try:
+                done = rewrite(prod, brand, lang, segments, index, h._selected_script_writer(request.form),
+                               notes[index].strip() if index < len(notes) else "")
+            except failures as exc:
+                record_failure(exc)
+                result["error"] = str(exc)
+            else:
+                for field, value in (("seg_vo", done.segment.vo), ("seg_overlay", done.segment.overlay),
+                                     ("rewrite_note", "")):
+                    name = f"{field}_{key}" if field == "rewrite_note" else f"{prefix}{field}_{lang}"
+                    values = restored.getlist(name)
+                    values += [""] * (index + 1 - len(values))
+                    values[index] = value
+                    restored.setlist(name, values)
+        failed = page_error or result.get("error")
+        return render_template(
+            "build.html", **ctx._build_page_ctx(slug, restored), **h._posted_script_ctx(prod, brand, restored),
+            start_step=1, error=page_error, line_result=result, line_form=restored,
+        ), 400 if failed else 200
+
     @app.post("/brand/voice-sample")
     def voice_sample():
         data = request.get_json(silent=True) or {}
